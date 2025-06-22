@@ -76,7 +76,7 @@ Throws detailed InvalidCastException when conversion fails
 
 == Related Pages ==
 
-[[EntityHelper<TEntity, TRowID>]]
+[[EntityHelper|EntityHelper<TEntity, TRowID>]]
 
 [[Supported Databases]]
 
