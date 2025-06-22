@@ -1,0 +1,70 @@
+= DatabaseContext =
+
+The <code>DatabaseContext</code> is the core configuration and execution container for all database operations in pengdows.crud. It manages connections, database-specific behavior, and the orchestration of transactions and SQL commands.
+
+== Purpose ==
+
+* Acts as the primary access point for all SQL operations
+* Manages connection lifecycle based on configured <code>DbMode</code>
+* Enforces read/write connection semantics
+* Starts transactions via <code>TransactionContext</code>
+
+== Transaction Support ==
+
+<code>DatabaseContext</code> provides:
+<pre>
+await using var tx = await context.BeginTransactionAsync();
+</pre>
+
+* A transaction is represented by a <code>TransactionContext</code>
+* <code>TransactionContext</code> implements <code>IDatabaseContext</code>
+* When disposed without commit, the transaction is rolled back automatically
+
+=== No Nested Transactions ===
+Nested transactions are not supported. If you call <code>BeginTransactionAsync()</code> while already in a transaction, the call will throw.
+
+== SqlContainer Lifecycle ==
+
+* <code>SqlContainer</code> instances are created via <code>DatabaseContext.CreateSqlContainer()</code>
+* They are bound to the <code>IDatabaseContext</code> they were created from
+* When executed, they will use that context’s connection and transaction (if present)
+
+=== Example ===
+<pre>
+var sc = context.CreateSqlContainer();
+// this will use a new connection if outside of a transaction
+await using var reader = await sc.ExecuteReaderAsync();
+</pre>
+
+Inside a transaction:
+<pre>
+await using var tx = await context.BeginTransactionAsync();
+var sc = tx.CreateSqlContainer();
+await sc.ExecuteNonQueryAsync(); // runs inside the transaction
+await tx.CommitAsync();
+</pre>
+
+== Connection Handling ==
+
+<code>DatabaseContext</code> handles connection lifecycle transparently:
+
+* Opens connections late (only when needed)
+* Closes them early (after the operation, unless in a transaction)
+* Applies session settings on open (e.g., ANSI compliance, quoting, etc.)
+
+Connections are managed according to the configured <code>DbMode</code>:
+* <code>Standard</code> → open per operation
+* <code>KeepAlive</code> → persistent connection
+* <code>SingleWriter</code>, <code>SingleConnection</code> → special handling for embedded/file DBs
+
+== Best Practices ==
+
+* Treat <code>DatabaseContext</code> as a singleton or scoped DI service
+* Create a transaction only when needed — default mode is safe for high-concurrency scenarios
+* Use <code>context.WrapObjectName</code> and <code>context.CreateDbParameter</code> instead of hardcoding SQL parts
+
+== Related Pages ==
+* [[Transactions]]
+* [[DbMode Documentation]]
+* [[SqlContainer]]
+* [[EntityHelper|EntityHelper<TEntity, TRowID>]]
