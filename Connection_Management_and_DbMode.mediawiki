@@ -1,0 +1,98 @@
+= Connection Management and DbMode =
+
+pengdows.crud handles connections with a strong bias toward performance, predictability, and safe concurrency. At the heart of this is <code>DbMode</code>, which defines how each <code>DatabaseContext</code> manages its connection lifecycle.
+
+== Overview ==
+
+The philosophy is simple:
+
+* <b>Open connections late</b> — only when needed
+* <b>Close connections early</b> — as soon as possible
+* Respect database-specific quirks like file-based unload behavior or limited write concurrency
+
+There are many advantages to this approach:
+
+* Prevents exhausting your connection pool
+* Avoids leaking resources or unclosed connections
+* In cloud environments, reduces cost by minimizing active resource usage
+
+However, it can also trigger quirks in embedded engines:
+
+* SQL Server LocalDB may unload itself between calls if no connection remains open
+* SQLite or Access databases may lose state if the file is not locked
+
+Modes are intended to solve this and other problems, but really only for development, or for embedded databases.
+
+== DbMode Enum ==
+
+<pre>
+public enum DbMode
+{
+    Standard = 0,       // Recommended for production
+    KeepAlive = 1,      // Useful for embedded/local DBs
+    SingleWriter = 2,   // For file-based DBs with single-writer limits
+    SingleConnection = 4 // For legacy/embedded DBs with 1-connection limits
+}
+
+</pre>
+
+== Descriptions ==
+Use the lowest number (closest to <code>Standard</code>) as possible for best results. When you start getting into modes with only 1 writer, you get different behavior with transactions.
+
+=== Standard ===
+* The only mode recommended for production.
+* Each operation opens a new connection from the pool and closes it after use, unless inside a transaction.
+* Fully supports parallelism and connection pooling.
+* Ensures idle or closed connections do not consume resources.
+
+=== KeepAlive ===
+* Keeps a single open connection to avoid unload behavior (e.g., SQL Server LocalDB).
+* Otherwise behaves like `Standard`.
+* While thread-safe for concurrent operations, it isn't meant for it, because it could unload.
+* Recommended only in development, and embedded projects.
+
+=== SingleWriter ===
+* Designed for file-based databases that support multiple readers but only one writer (e.g., Access, SQL Server Compact Edition, SQLite in filemode).
+* Holds one persistent write connection open.
+* Allows other read-only connections to be created as needed.
+* Not safe for production usage, unless it is an embedded project.
+
+=== SingleConnection ===
+* Only one connection exists — read or write — at any time.
+* Used only for legacy or embedded DBs with single connection constraints.
+* Not suitable for multi-threaded environments, find something better.
+
+== Best Practices ==
+
+* **Use <code>Standard</code> in production** for scalability and correctness.
+* <code>KeepAlive</code> <code>SingleWriter</code>, and <code>SingleConnection</code> are best suited for development or testing.
+* Each <code>DatabaseContext</code> can be safely used as a singleton — and injected via DI or subclassed.
+
+== Benefits ==
+
+* Avoids issues with connection starvation or expensive licensing models (per active connection)
+* Works well with environments using connection pooling (SQL Server, PostgreSQL)
+* Allows isolated handling for LocalDB, file-based, and legacy embedded databases
+
+== Integration with Transactions ==
+
+* If you’re inside a <code>TransactionContext</code>, connections are kept open for the duration of the transaction.
+* Outside of transactions, all connections are auto-closed.
+* Readers are configured to auto-close connections unless in a shared mode.
+
+== Observability ==
+
+* pengdows.crud tracks current and max open connections using thread-safe `Interlocked` counters.
+* This helps developers and DBAs tune pool sizes and detect issues under load.
+
+== Timeout Recommendations ==
+
+* Set your connection timeouts as **low as reasonable** to avoid hanging on transient issues.
+* Since pengdows.crud reconnects for every call, it self-heals from failures — long timeouts are unnecessary.
+
+== Related Pages ==
+
+* [[Transactions]]
+* [[Diagnostics and Telemetry]]
+* [[Supported Databases]]
+* [[Primary Keys and Pseudokeys]]
