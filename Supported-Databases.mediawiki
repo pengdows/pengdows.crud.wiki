@@ -80,7 +80,7 @@ If you’re using an uncommon database and want to try it, start by:
 
 == Related Pages ==
 
-* [[Connection_Management_and_DbMode|DbMode Documentation]]
+* [[Connection-Management-and-DbMode|DbMode Documentation]]
 * [[Audit Handling]]
 * [[SqlContainer]]
 * [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]]
