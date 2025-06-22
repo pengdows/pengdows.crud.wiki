@@ -91,7 +91,7 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 
 * Be explicit. Don’t assume things will “just work” across databases.
 * Use everything from the provider possible, to prevent lock-in.  This includes DataSourceInformation, creating everything using DbProviderFactory, and more.
-* [[Primary_Keys_and_Pseudokeys|Primary keys aren't the same thing as pseudokeys]].
+* [[Primary-Keys-and-Pseudokeys|Primary keys aren't the same thing as pseudokeys]].
 * Audit everything. Log in UTC.
 * Connections are precious: open late, close early.
 * Transactions should enforce minimum isolation levels.
