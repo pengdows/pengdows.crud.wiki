@@ -1,0 +1,1 @@
+TransactionContext implements  IDatabaseContext, thus all helper functions are available here as well. NOTE:  Nested transactions are not available in all databases, so calling <code>BeginTransaction</code> will result in an Exception telling you such.
