@@ -100,128 +100,142 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 
 == Tool Comparison ==
 
-''pengdows.crud'' is designed to provide SQL-first, strongly typed data access for developers who care about correctness, control, and security. Below is a feature comparison with similar tools.
-
 {| class="wikitable sortable"
 ! Feature / Tool
 ! pengdows.crud
 ! Raw ADO.NET
 ! Dapper
+! RepoDb
 ! EF Core
 ! NHibernate
 
 |-
-| Supported RDBMS
+| '''Supported RDBMS'''
 | ✅ 8+ fully tested and tuned with native .NET 8+ providers
 | ⚠️ Provider-specific (your burden)
 | ⚠️ Common (SQL Server, MySQL, PostgreSQL)
-| ⚠️ [https://learn.microsoft.com/en-us/ef/core/providers/?tabs=dotnet-core-cli Claims a lot, but needs specific drivers many of which are pay]
-| ⚠️ [https://nhibernate.info/doc/nhibernate-features Claims 10+ via dialects, many of which do not have modern providers]
+| ⚠️ Primarily SQL Server, some MySQL/PostgreSQL
+| ⚠️ Claims broad support, but needs specific drivers (some paywalled)
+| ⚠️ Claims 10+ via dialects, many lack modern providers
 
 |-
-| Parameterization
+| '''Parameterization'''
 | ✅ Always safe, auto-named
 | ⚠️ Manual, high risk if mishandled
 | ⚠️ Manual, developer’s responsibility
+| ✅ Safe, named or anonymous
 | ✅ Auto-managed
 | ✅ Auto-managed
 
 |-
-| Audit field support
+| '''Audit field support'''
 | ✅ Built-in, per-type, per-field
 | ❌ None
 | ❌ None
+| ⚠️ Requires manual implementation
 | ⚠️ Requires explicit hooks
 | ⚠️ Requires interceptors
 
 |-
-| Entity change tracking
+| '''Entity change tracking'''
 | ❌ Explicit only (predictable)
+| ❌ None
 | ❌ None
 | ❌ None
 | ✅ Automatic
 | ✅ Automatic
 
 |-
-| LINQ or Expression Trees
+| '''LINQ or Expressions'''
 | ❌ Never (SQL-first only)
+| ❌ None
 | ❌ None
 | ❌ None
 | ✅ Full LINQ integration
 | ⚠️ Partial (HQL + Criteria)
 
 |-
-| Strong typing
-| ✅ Via TypeMapRegistry with full DbType metadata
+| '''Strong typing'''
+| ✅ Full DbType-aware via TypeMapRegistry
 | ⚠️ Manual
 | ⚠️ Object mapping
+| ✅ POCO-based with mapping support
 | ✅ Yes
 | ✅ Yes
 
 |-
-| Multi-tenant support
+| '''Multi-tenant support'''
 | ✅ Scoped, safe, and opt-in
+| ❌ None
 | ❌ None
 | ❌ None
 | ⚠️ Requires custom extensions
 | ⚠️ Complex and error-prone
 
 |-
-| Custom SQL
+| '''Custom SQL'''
 | ✅ First-class citizen (encouraged)
 | ✅ Native
 | ✅ Native
+| ✅ Native, with extensions
 | ⚠️ Via FromSqlRaw with caveats
 | ⚠️ Via HQL/SQL; joins and projections are painful
 
 |-
-| Async/await support
-| ✅ Fully supported on all supported databases
+| '''Async/await support'''
+| ✅ Full async for all operations
 | ⚠️ Depends on provider
 | ✅ Yes
-| ✅ Yes (but depends on provider quality)
+| ⚠️ Partial (some methods only)
+| ✅ Yes (provider quality varies)
 | ⚠️ Partial or wrapper-based
 
 |-
-| Transaction control
+| '''Transaction control'''
 | ✅ Scoped, layered, and safe
 | ⚠️ Manual only
 | ⚠️ Manual
-| ✅ DbContext scoped
-| ✅ ISession scoped
+| ⚠️ Manual with helpers
+| ✅ Scoped to DbContext
+| ✅ Scoped to ISession
 
 |-
-| Unit testable / mockable
+| '''Unit testable / mockable'''
 | ✅ Fully interface-driven
 | ❌ Difficult due to tight coupling
 | ⚠️ Some DI possible
-| ⚠️ Requires special setup/mocks
-| ⚠️ Requires special setup/mocks
+| ⚠️ Requires abstraction wrappers
+| ⚠️ Requires special setup
+| ⚠️ Requires special setup
 
 |-
-| Connection mode control
+| '''Connection mode control'''
 | ✅ Fine-grained (DbMode: New, Shared, KeepAlive)
 | ❌ None
 | ❌ None
+| ⚠️ Manual per-query
 | ❌ Hidden and implicit
 | ❌ Hidden and implicit
 
 |-
-| Migration support
-| ❌ Not included by design (SQL-first philosophy)
+| '''Migration support'''
+| ❌ Not included (SQL-first by design)
 | ❌ None
 | ❌ None
-| ✅ With EF Migrations (C#-based)
-| ✅ With SchemaExport/FluentNH
+| ❌ None
+| ✅ With EF Migrations
+| ✅ With SchemaExport / FluentNH
 
 |-
-| Philosophy
-| SQL-first, predictable, testable, explicit
+| '''Philosophy'''
+| SQL-first, explicit, secure, DI-friendly
 | Manual everything
-| Lightweight micro-ORM
-| Abstraction-centric, code-first
-| Graph-first, object-centric
+| Micro-ORM, lightweight
+| POCO-first, SQL-friendly extensions
+| Code-first abstraction
+| Graph-based object modeling
 |}
+
 
 '''Summary:''' ''pengdows.crud'' delivers strict SQL control, audit and parameter safety, multitenancy, and full async compatibility across 8 production RDBMSs — with **no hidden costs**, no third-party lock-in, and **no surprises**. Competing tools may claim broad support, but often require commercial providers, custom hacks, or painful workarounds for real-world parity.
 
