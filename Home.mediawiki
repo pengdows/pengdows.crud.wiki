@@ -1,5 +1,7 @@
 = Welcome to pengdows.crud =
 
+This documentation is for a new project, and IN PROGRESS.
+
 pengdows.crud is a high-performance, low-friction data access layer designed for .NET developers who want full control, strong typing, and predictable SQL without the bloat or unpredictability of traditional ORMs.
 
 == Why pengdows.crud? ==
