@@ -77,7 +77,6 @@ it can often still be supported through overrides, compatibility settings, and c
 
 If you’re using an uncommon database and want to try it, start by:
 * Checking your ADO.NET provider capabilities.
-* Setting session options through <code>DatabaseContext.SessionSettings</code>.
 * Logging the SQL output to catch dialect issues.
 
 == Related Pages ==
