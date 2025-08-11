@@ -37,12 +37,12 @@ The following databases are directly tested and supported:
 ** Handles MySQL’s quirk where date fields return as strings
 ** [[MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MariaDb
 
-=== ✅ SQLite ===
-* Supported using fallback metadata (simulated GetSchema)
-* Great for lightweight testing and dev scenarios
-* Behaves like a file-based DB
-** Require [[Connection Management and DbMode#SingleConnection|SingleConnection]] for in memory
-** or [[Connection Management and DbMode#SingleWriter|SingleWriter]] for in files.
+✅ '''SQLite'''
+* Supported using fallback metadata (simulated GetSchema). Good for lightweight testing and dev scenarios.
+* Behaves like a file-based DB unless using an in-memory connection string.
+* In-memory: [[DbMode#SingleConnection|SingleConnection]] is enforced automatically.
+* File-based: [[DbMode#SingleWriter|SingleWriter]] is enforced automatically.
+* See [[Connection Pooling]] for provider behavior and limitations.
 
 === ✅ Firebird ===
 * Tested and supported via container (does not require embedded mode)
