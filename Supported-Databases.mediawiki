@@ -40,8 +40,8 @@ The following databases are directly tested and supported:
 ✅ '''SQLite'''
 * Supported using fallback metadata (simulated GetSchema). Good for lightweight testing and dev scenarios.
 * Behaves like a file-based DB unless using an in-memory connection string.
-* In-memory: [[DbMode#SingleConnection|SingleConnection]] is enforced automatically.
-* File-based: [[DbMode#SingleWriter|SingleWriter]] is enforced automatically.
+* In-memory: [[Connection Management and DbMode#SingleConnection|SingleConnection]] is enforced automatically.
+* File-based: [[Connection Management and DbMode#SingleWriter|SingleWriter]] is enforced automatically.
 * See [[Connection Pooling]] for provider behavior and limitations.
 
 === ✅ Firebird ===
