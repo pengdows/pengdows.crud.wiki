@@ -30,16 +30,27 @@ Pooling is handled entirely by your ADO.NET provider.
 |}
 
 == SQLite Notes ==
-* Most SQLite providers do '''not''' pool connections.
-* For <code>:memory:</code> connections, SQLite creates a new empty in-memory database '''per connection'''.
-* '''pengdows.crud''' detects this in the connection string and '''forces <code>DbMode.SingleConnection</code>''' so all operations share the same in-memory database.
-* For file-based SQLite, providers typically don’t pool; the library opens/closes as needed. Use <code>SingleWriter</code> if you want to serialize writes.
+SQLite behaves differently from server-based databases, and '''pengdows.crud''' enforces specific modes for best results:
+
+* '''In-memory (<code>:memory:</code>)'''
+  * SQLite creates a new empty in-memory database per connection.
+  * '''pengdows.crud''' detects this in the connection string and '''forces <code>DbMode.SingleConnection</code>'''.
+  * In '''SingleConnection''' mode, all work — reads and writes — is funneled through one pinned connection for the life of the context.
+
+* '''File-based'''
+  * SQLite allows many concurrent readers but only one writer at a time.
+  * '''pengdows.crud''' detects file-based SQLite and '''forces <code>DbMode.SingleWriter</code>'''.
+  * In '''SingleWriter''' mode, writes go through a single pinned connection, while reads use ephemeral connections from the provider (if pooling) or are opened/closed as needed.
+
+* SQLite providers generally do not pool connections. For file-based DBs this has minimal impact; the library opens/closes connections as needed.
 
 == Modes and Pooling ==
 * '''Standard''' and '''KeepAlive''': work connections come from the provider pool (except SQLite).  
   * KeepAlive also opens one sentinel connection that is never used for work.
-* '''SingleConnection / SingleWriter''': the pinned work connection is acquired once (from the pool if available) and held until context disposal.
-* '''SQLite in-memory''': forced to <code>SingleConnection</code> by '''pengdows.crud'''.
+* '''SingleConnection''': all work (reads/writes) goes through one pinned connection.
+* '''SingleWriter''': writes go through one pinned connection, reads use ephemeral connections.
+* SQLite in-memory → forced '''SingleConnection'''.
+* SQLite file-based → forced '''SingleWriter'''.
 
 == Developer Actions ==
 * Do nothing: pooling is already on for supported DBs (except SQLite).
