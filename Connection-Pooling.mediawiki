@@ -45,7 +45,7 @@ SQLite behaves differently from server-based databases, and '''pengdows.crud''' 
 * SQLite providers generally do not pool connections. For file-based DBs this has minimal impact; the library opens/closes connections as needed.
 
 == Modes and Pooling ==
-
+hgf
 * '''Standard''' and '''KeepAlive''': work connections come from the provider pool (except SQLite).  
   * KeepAlive also opens one sentinel connection that is never used for work.
 * '''SingleConnection''': all work (reads/writes) goes through one pinned connection.
