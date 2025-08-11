@@ -53,13 +53,13 @@ The following databases are directly tested and supported:
 
 For a database to be supported, it must:
 
-1. Have a .NET ADO.NET provider that is current and stable
-2. Support `DbProviderFactory` creation and `DbConnection.GetSchema("DataSourceInformation")`
-3. Use ANSI-standard SQL for SELECT, INSERT, UPDATE, DELETE
-4. Support named (using @ or :) or positional (?) parameters
-5. Have appropriate object identifier quoting (`"`, `[]`, or backticks)
-6. Handle isolation levels in a predictable way (preferably with `READ COMMITTED` or `REPEATABLE READ`)
-7. (Optional) Support stored procedures and allow programmatic call syntax detection (e.g., EXEC, CALL, BEGIN...END)
+# Have a .NET ADO.NET provider that is current and stable
+# Support `DbProviderFactory` creation and `DbConnection.GetSchema("DataSourceInformation")`
+# Use ANSI-standard SQL for SELECT, INSERT, UPDATE, DELETE
+# Support named (using @ or :) or positional (?) parameters
+# Have appropriate object identifier quoting (`"`, `[]`, or backticks)
+# Handle isolation levels in a predictable way (preferably with `READ COMMITTED` or `REPEATABLE READ`)
+# (Optional) Support stored procedures and allow programmatic call syntax detection (e.g., EXEC, CALL, BEGIN...END)
 
 == Not Fully Supported (but should work) ==
 
