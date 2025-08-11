@@ -32,9 +32,9 @@ Pooling is handled entirely by your ADO.NET provider.
 == SQLite Notes ==
 SQLite behaves differently from server-based databases, and '''pengdows.crud''' enforces specific modes for best results:
 
-* '''In-memory (<nowiki><code>:memory:</code></nowiki>)'''
+* '''In-memory (:memory:)'''
   * SQLite creates a new empty in-memory database per connection.
-  * '''pengdows.crud''' detects this in the connection string and '''forces <nowiki><code>:memory:</code></nowiki>'''.
+  * '''pengdows.crud''' detects this in the connection string and forces '''DbMode.SingleConnection'''.
   * In '''SingleConnection''' mode, all work — reads and writes — is funneled through one pinned connection for the life of the context.
 
 * '''File-based'''
