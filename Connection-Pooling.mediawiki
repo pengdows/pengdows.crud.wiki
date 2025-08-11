@@ -39,4 +39,15 @@ Pooling is handled entirely by your ADO.NET provider.
 * '''Standard''' and '''KeepAlive''': work connections come from the provider pool (except SQLite).  
   * KeepAlive also opens one sentinel connection that is never used for work.
 * '''SingleConnection / SingleWriter''': the pinned work connection is acquired once (from the pool if available) and held until context disposal.
-* '''SQLite in-memory''': forced to <cod*
+* '''SQLite in-memory''': forced to <code>SingleConnection</code> by '''pengdows.crud'''.
+
+== Developer Actions ==
+* Do nothing: pooling is already on for supported DBs (except SQLite).
+* Don’t disable pooling (<code>Pooling=false</code>) unless you have a proven reason.
+* Size the pool only for specific load needs (e.g., adjust <code>MaxPoolSize</code>).
+* Remember: KeepAlive permanently consumes one pool slot for the sentinel.
+
+== Related Pages ==
+* [[Connection Management and DbMode]]
+* [[Supported Databases]]
+* [[TransactionContext]]
