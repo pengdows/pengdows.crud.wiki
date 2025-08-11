@@ -32,9 +32,9 @@ Pooling is handled entirely by your ADO.NET provider.
 == SQLite Notes ==
 SQLite behaves differently from server-based databases, and '''pengdows.crud''' enforces specific modes for best results:
 
-* '''In-memory (<code>:memory:</code>)'''
+* '''In-memory (<nowiki><code>:memory:</code></nowiki>)'''
   * SQLite creates a new empty in-memory database per connection.
-  * '''pengdows.crud''' detects this in the connection string and '''forces <code>DbMode.SingleConnection</code>'''.
+  * '''pengdows.crud''' detects this in the connection string and '''forces <nowiki><code>:memory:</code></nowiki>'''.
   * In '''SingleConnection''' mode, all work — reads and writes — is funneled through one pinned connection for the life of the context.
 
 * '''File-based'''
@@ -45,7 +45,6 @@ SQLite behaves differently from server-based databases, and '''pengdows.crud''' 
 * SQLite providers generally do not pool connections. For file-based DBs this has minimal impact; the library opens/closes connections as needed.
 
 == Modes and Pooling ==
-hgf
 * '''Standard''' and '''KeepAlive''': work connections come from the provider pool (except SQLite).  
   * KeepAlive also opens one sentinel connection that is never used for work.
 * '''SingleConnection''': all work (reads/writes) goes through one pinned connection.
