@@ -24,4 +24,19 @@ Pooling is handled entirely by your ADO.NET provider.
 |-
 | MariaDB || Yes || Enabled || Same as MySQL.
 |-
-| Firebird || Yes || Enabled
+| Firebird || Yes || Enabled || Provider-managed.
+|-
+| SQLite || Typically No || N/A || See SQLite notes below.
+|}
+
+== SQLite Notes ==
+* Most SQLite providers do '''not''' pool connections.
+* For <code>:memory:</code> connections, SQLite creates a new empty in-memory database '''per connection'''.
+* '''pengdows.crud''' detects this in the connection string and '''forces <code>DbMode.SingleConnection</code>''' so all operations share the same in-memory database.
+* For file-based SQLite, providers typically don’t pool; the library opens/closes as needed. Use <code>SingleWriter</code> if you want to serialize writes.
+
+== Modes and Pooling ==
+* '''Standard''' and '''KeepAlive''': work connections come from the provider pool (except SQLite).  
+  * KeepAlive also opens one sentinel connection that is never used for work.
+* '''SingleConnection / SingleWriter''': the pinned work connection is acquired once (from the pool if available) and held until context disposal.
+* '''SQLite in-memory''': forced to <cod*
