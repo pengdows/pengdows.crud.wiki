@@ -36,6 +36,7 @@ pengdows.crud is a high-performance, low-friction data access layer designed for
 * '''SQLite'''  
 * '''Firebird'''  
 * '''CockroachDB'''  
+* '''DuckDB'''
 
 === Requirements for Support ===
 
