@@ -1,0 +1,719 @@
+= Performance Best Practices =
+
+This guide covers optimization strategies, performance tuning, and best practices for achieving optimal performance with '''pengdows.crud'''.
+
+== Connection Management Optimization ==
+
+=== Choose the Right DbMode ===
+
+<pre>
+// Production: Always use Standard for scalability
+var config = new DatabaseContextConfiguration
+{
+    DbMode = DbMode.Standard,  // Connection pooling, high concurrency
+    // ... other settings
+};
+
+// Development: Use Best for automatic selection
+var config = new DatabaseContextConfiguration
+{
+    DbMode = DbMode.Best,  // Auto-selects optimal mode per database
+    // ... other settings
+};
+</pre>
+
+=== Connection String Optimization ===
+
+<pre>
+// SQL Server - Optimize for performance
+"Server=myServer;Database=myDB;Integrated Security=true;" +
+"Connection Timeout=30;" +          // Quick timeout for fast failure
+"Command Timeout=120;" +            // Longer for complex queries
+"Max Pool Size=200;" +              // Adjust based on load
+"Min Pool Size=10;" +               // Keep some connections warm
+"Pooling=true;" +                   // Essential for performance
+"MultipleActiveResultSets=false;" + // Disable unless needed
+"Application Name=MyApp;"           // For monitoring
+
+// PostgreSQL - High performance settings
+"Host=myhost;Database=mydb;Username=myuser;Password=mypass;" +
+"Maximum Pool Size=200;" +
+"Minimum Pool Size=10;" +
+"Connection Lifetime=300;" +        // 5 minutes
+"Command Timeout=120;" +
+"Pooling=true;" +
+"Include Error Detail=true;"        // For debugging
+</pre>
+
+=== Connection Monitoring ===
+
+<pre>
+public class ConnectionMonitor : BackgroundService
+{
+    private readonly IDatabaseContext _context;
+    private readonly ILogger<ConnectionMonitor> _logger;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var connectionCount = _context.NumberOfOpenConnections;
+            _logger.LogInformation("Active connections: {Count}", connectionCount);
+
+            // Alert if connection count is high
+            if (connectionCount > 180) // 90% of max pool size (200)
+            {
+                _logger.LogWarning("High connection count detected: {Count}", connectionCount);
+            }
+
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+        }
+    }
+}
+</pre>
+
+== Query Optimization ==
+
+=== Parameter Limit Management ===
+
+<pre>
+public class OptimizedUserRepository : EntityHelper<User, Guid>
+{
+    private const int MaxParametersPerQuery = 2000; // SQL Server limit is 2100
+
+    public async Task<IReadOnlyList<User>> GetUsersByIdsAsync(IReadOnlyList<Guid> userIds)
+    {
+        if (userIds.Count == 0) return new List<User>();
+
+        // Handle large ID lists by chunking
+        if (userIds.Count > MaxParametersPerQuery)
+        {
+            return await GetUsersByIdsChunkedAsync(userIds);
+        }
+
+        // Standard implementation for smaller lists
+        return await RetrieveAsync(userIds);
+    }
+
+    private async Task<IReadOnlyList<User>> GetUsersByIdsChunkedAsync(IReadOnlyList<Guid> userIds)
+    {
+        var results = new List<User>();
+        var chunks = userIds.Chunk(MaxParametersPerQuery);
+
+        foreach (var chunk in chunks)
+        {
+            var chunkResults = await RetrieveAsync(chunk.ToList());
+            results.AddRange(chunkResults);
+        }
+
+        return results;
+    }
+
+    // Alternative: Use temporary table for very large lists
+    public async Task<IReadOnlyList<User>> GetUsersByIdsWithTempTableAsync(IReadOnlyList<Guid> userIds)
+    {
+        if (userIds.Count < 5000) // Use parameters for smaller lists
+        {
+            return await GetUsersByIdsAsync(userIds);
+        }
+
+        await using var tx = await Context.BeginTransactionAsync();
+        try
+        {
+            // Create temp table
+            var createTempTable = tx.CreateSqlContainer(@"
+                CREATE TEMPORARY TABLE #UserIds (UserId UNIQUEIDENTIFIER)
+            ");
+            await createTempTable.ExecuteNonQueryAsync();
+
+            // Bulk insert IDs
+            foreach (var chunk in userIds.Chunk(1000))
+            {
+                var insertSql = new StringBuilder("INSERT INTO #UserIds VALUES ");
+                var insertSc = tx.CreateSqlContainer();
+
+                for (int i = 0; i < chunk.Count(); i++)
+                {
+                    if (i > 0) insertSql.Append(", ");
+                    var param = insertSc.CreateDbParameter($"id{i}", DbType.Guid, chunk.ElementAt(i));
+                    insertSc.AddParameter(param);
+                    insertSql.Append($"({insertSc.MakeParameterName(param)})");
+                }
+
+                insertSc.Query.Append(insertSql.ToString());
+                await insertSc.ExecuteNonQueryAsync();
+            }
+
+            // Query using temp table
+            var querySc = tx.CreateSqlContainer($@"
+                SELECT u.* FROM {tx.WrapObjectName(TableName)} u
+                INNER JOIN #UserIds t ON u.{tx.WrapObjectName(IdColumn.ColumnName)} = t.UserId
+            ");
+
+            var results = new List<User>();
+            await using var reader = await querySc.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                results.Add(await MapFromReaderAsync(reader));
+            }
+
+            await tx.CommitAsync();
+            return results;
+        }
+        catch
+        {
+            // Auto-rollback
+            throw;
+        }
+    }
+}
+</pre>
+
+=== Efficient Pagination ===
+
+<pre>
+public async Task<PagedResult<User>> GetUsersPagedAsync(
+    int page = 1, 
+    int pageSize = 50,
+    string? nameFilter = null)
+{
+    // Validate inputs
+    page = Math.Max(1, page);
+    pageSize = Math.Clamp(pageSize, 1, 1000); // Prevent huge page sizes
+
+    var offset = (page - 1) * pageSize;
+    var whereClause = new StringBuilder();
+    var parameters = new List<DbParameter>();
+
+    // Build filter conditions
+    if (!string.IsNullOrWhiteSpace(nameFilter))
+    {
+        var nameParam = Context.CreateDbParameter("nameFilter", DbType.String, $"%{nameFilter}%");
+        parameters.Add(nameParam);
+        whereClause.Append($"{Context.WrapObjectName("Name")} LIKE {Context.MakeParameterName(nameParam)}");
+    }
+
+    // Get total count (for pagination metadata)
+    var countSc = Context.CreateSqlContainer();
+    foreach (var param in parameters)
+    {
+        countSc.AddParameter(param);
+    }
+    
+    countSc.Query.Append($"SELECT COUNT(*) FROM {Context.WrapObjectName(TableName)}");
+    if (whereClause.Length > 0)
+    {
+        countSc.Query.Append(" WHERE ").Append(whereClause);
+    }
+
+    var totalCount = await countSc.ExecuteScalarAsync<int>();
+
+    // Get data with efficient pagination
+    var dataSc = Context.CreateSqlContainer();
+    foreach (var param in parameters)
+    {
+        dataSc.AddParameter(param);
+    }
+
+    dataSc.Query.Append($"SELECT * FROM {Context.WrapObjectName(TableName)}");
+    if (whereClause.Length > 0)
+    {
+        dataSc.Query.Append(" WHERE ").Append(whereClause);
+    }
+
+    // Database-specific pagination
+    if (Context.Product == SupportedDatabase.SqlServer)
+    {
+        dataSc.Query.Append($" ORDER BY {Context.WrapObjectName("Name")} ");
+        dataSc.Query.Append($"OFFSET {offset} ROWS FETCH NEXT {pageSize} ROWS ONLY");
+    }
+    else if (Context.Product == SupportedDatabase.PostgreSql)
+    {
+        dataSc.Query.Append($" ORDER BY {Context.WrapObjectName("Name")} ");
+        dataSc.Query.Append($"LIMIT {pageSize} OFFSET {offset}");
+    }
+    // Add other database-specific pagination as needed
+
+    var users = new List<User>();
+    await using var reader = await dataSc.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        users.Add(await MapFromReaderAsync(reader));
+    }
+
+    return new PagedResult<User>
+    {
+        Items = users,
+        TotalCount = totalCount,
+        Page = page,
+        PageSize = pageSize,
+        TotalPages = (int)Math.Ceiling((double)totalCount / pageSize)
+    };
+}
+</pre>
+
+=== Bulk Operations ===
+
+<pre>
+public class HighPerformanceUserRepository : EntityHelper<User, Guid>
+{
+    public async Task<int> BulkUpdateStatusAsync(
+        IReadOnlyList<Guid> userIds, 
+        UserStatus newStatus)
+    {
+        const int chunkSize = 1000; // Balance between performance and parameter limits
+        var totalUpdated = 0;
+
+        var chunks = userIds.Chunk(chunkSize);
+        foreach (var chunk in chunks)
+        {
+            var sc = Context.CreateSqlContainer();
+            var statusParam = sc.CreateDbParameter("status", DbType.Int32, (int)newStatus);
+            var timestampParam = sc.CreateDbParameter("timestamp", DbType.DateTime, DateTime.UtcNow);
+            sc.AddParameter(statusParam);
+            sc.AddParameter(timestampParam);
+
+            sc.Query.Append($"UPDATE {sc.WrapObjectName(TableName)} SET ")
+                    .Append($"{sc.WrapObjectName("Status")} = {sc.MakeParameterName(statusParam)}, ")
+                    .Append($"{sc.WrapObjectName("LastUpdatedOn")} = {sc.MakeParameterName(timestampParam)} ")
+                    .Append($"WHERE {sc.WrapObjectName(IdColumn.ColumnName)} IN (");
+
+            for (int i = 0; i < chunk.Count(); i++)
+            {
+                if (i > 0) sc.Query.Append(", ");
+                var idParam = sc.CreateDbParameter($"id{i}", DbType.Guid, chunk.ElementAt(i));
+                sc.AddParameter(idParam);
+                sc.Query.Append(sc.MakeParameterName(idParam));
+            }
+
+            sc.Query.Append(")");
+            totalUpdated += await sc.ExecuteNonQueryAsync();
+        }
+
+        return totalUpdated;
+    }
+
+    // Batch insert with transaction batching
+    public async Task BulkInsertUsersAsync(IReadOnlyList<User> users)
+    {
+        const int batchSize = 100; // Balance transaction size vs performance
+        var batches = users.Chunk(batchSize);
+
+        foreach (var batch in batches)
+        {
+            await using var tx = await Context.BeginTransactionAsync();
+            try
+            {
+                var helper = new EntityHelper<User, Guid>(tx);
+                foreach (var user in batch)
+                {
+                    await helper.CreateAsync(user);
+                }
+                await tx.CommitAsync();
+            }
+            catch
+            {
+                // Auto-rollback on dispose
+                throw;
+            }
+        }
+    }
+}
+</pre>
+
+== Caching Strategies ==
+
+=== Repository-Level Caching ===
+
+<pre>
+public class CachedUserRepository : EntityHelper<User, Guid>
+{
+    private readonly IMemoryCache _cache;
+    private readonly TimeSpan _cacheExpiration = TimeSpan.FromMinutes(15);
+
+    public CachedUserRepository(IDatabaseContext context, IMemoryCache cache) 
+        : base(context)
+    {
+        _cache = cache;
+    }
+
+    public async Task<User?> GetByEmailWithCacheAsync(string email)
+    {
+        var cacheKey = $"user:email:{email}";
+        
+        if (_cache.TryGetValue(cacheKey, out User? cachedUser))
+        {
+            return cachedUser;
+        }
+
+        var user = await GetByEmailAsync(email);
+        
+        if (user != null)
+        {
+            _cache.Set(cacheKey, user, _cacheExpiration);
+        }
+
+        return user;
+    }
+
+    public override async Task<User> CreateAsync(User entity)
+    {
+        var result = await base.CreateAsync(entity);
+        
+        // Invalidate related caches
+        _cache.Remove($"user:email:{result.Email}");
+        _cache.Remove($"user:id:{result.UserId}");
+        
+        return result;
+    }
+
+    public override async Task<int> UpdateAsync(User entity)
+    {
+        var result = await base.UpdateAsync(entity);
+        
+        // Invalidate caches
+        _cache.Remove($"user:email:{entity.Email}");
+        _cache.Remove($"user:id:{entity.UserId}");
+        
+        return result;
+    }
+}
+</pre>
+
+=== Query Result Caching ===
+
+<pre>
+public class QueryCacheRepository : EntityHelper<User, Guid>
+{
+    private readonly IDistributedCache _distributedCache;
+    private readonly ILogger<QueryCacheRepository> _logger;
+
+    public async Task<IReadOnlyList<User>> GetActiveUsersWithCacheAsync()
+    {
+        const string cacheKey = "users:active";
+        
+        // Try to get from cache
+        var cachedJson = await _distributedCache.GetStringAsync(cacheKey);
+        if (!string.IsNullOrEmpty(cachedJson))
+        {
+            _logger.LogDebug("Returning cached active users");
+            return JsonSerializer.Deserialize<List<User>>(cachedJson) ?? new List<User>();
+        }
+
+        // Query database
+        _logger.LogDebug("Querying database for active users");
+        var users = await GetActiveUsersAsync();
+
+        // Cache the results
+        var options = new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10),
+            SlidingExpiration = TimeSpan.FromMinutes(5)
+        };
+
+        var jsonToCache = JsonSerializer.Serialize(users);
+        await _distributedCache.SetStringAsync(cacheKey, jsonToCache, options);
+
+        return users;
+    }
+}
+</pre>
+
+== Monitoring and Diagnostics ==
+
+=== Query Performance Monitoring ===
+
+<pre>
+public class MonitoredRepository : EntityHelper<User, Guid>
+{
+    private readonly ILogger<MonitoredRepository> _logger;
+    private readonly IMetrics _metrics;
+
+    public override async Task<User> CreateAsync(User entity)
+    {
+        using var activity = DiagnosticSource.StartActivity("UserRepository.CreateAsync", entity);
+        var stopwatch = Stopwatch.StartNew();
+
+        try
+        {
+            var result = await base.CreateAsync(entity);
+            
+            stopwatch.Stop();
+            _metrics.Record("user.create.duration", stopwatch.ElapsedMilliseconds);
+            _logger.LogDebug("User created in {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
+            
+            return result;
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _metrics.Increment("user.create.errors");
+            _logger.LogError(ex, "User creation failed after {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<User>> GetUsersWithMetricsAsync(UserSearchCriteria criteria)
+    {
+        using var activity = DiagnosticSource.StartActivity("UserRepository.GetUsers", criteria);
+        var stopwatch = Stopwatch.StartNew();
+
+        try
+        {
+            var results = await GetUsersAsync(criteria);
+            
+            stopwatch.Stop();
+            _metrics.Record("user.search.duration", stopwatch.ElapsedMilliseconds);
+            _metrics.Record("user.search.results", results.Count);
+            
+            if (stopwatch.ElapsedMilliseconds > 1000) // Slow query alert
+            {
+                _logger.LogWarning("Slow user search query: {ElapsedMs}ms, Results: {Count}", 
+                    stopwatch.ElapsedMilliseconds, results.Count);
+            }
+            
+            return results;
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _metrics.Increment("user.search.errors");
+            _logger.LogError(ex, "User search failed after {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
+            throw;
+        }
+    }
+}
+</pre>
+
+=== Health Checks ===
+
+<pre>
+public class DatabasePerformanceHealthCheck : IHealthCheck
+{
+    private readonly IDatabaseContext _context;
+    private readonly ILogger<DatabasePerformanceHealthCheck> _logger;
+
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context, 
+        CancellationToken cancellationToken = default)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        
+        try
+        {
+            // Simple query to test responsiveness
+            var sc = _context.CreateSqlContainer("SELECT 1 as TestValue");
+            var result = await sc.ExecuteScalarAsync<int>();
+            
+            stopwatch.Stop();
+
+            if (result != 1)
+            {
+                return HealthCheckResult.Unhealthy("Database query returned unexpected result");
+            }
+
+            var responseTime = stopwatch.ElapsedMilliseconds;
+            var data = new Dictionary<string, object>
+            {
+                ["response_time_ms"] = responseTime,
+                ["open_connections"] = _context.NumberOfOpenConnections
+            };
+
+            return responseTime switch
+            {
+                < 100 => HealthCheckResult.Healthy("Database responding quickly", data),
+                < 500 => HealthCheckResult.Degraded("Database responding slowly", data),
+                _ => HealthCheckResult.Unhealthy("Database responding too slowly", data)
+            };
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _logger.LogError(ex, "Database health check failed after {ElapsedMs}ms", 
+                stopwatch.ElapsedMilliseconds);
+            
+            return HealthCheckResult.Unhealthy("Database health check failed", ex);
+        }
+    }
+}
+</pre>
+
+== Database-Specific Optimizations ==
+
+=== SQL Server Optimizations ===
+
+<pre>
+// Connection string optimizations
+"Server=myServer;Database=myDB;Integrated Security=true;" +
+"MultipleActiveResultSets=false;" +     // Disable unless needed
+"Connection Timeout=15;" +              // Quick connection timeout
+"Command Timeout=120;" +                // Generous command timeout
+"Max Pool Size=200;" +                  // High concurrency
+"Min Pool Size=20;" +                   // Keep connections warm
+"Application Name=MyApp-{Environment};" // For monitoring
+
+// Use NOCOUNT for better performance
+public async Task<int> OptimizedUpdateAsync(User user)
+{
+    var sc = Context.CreateSqlContainer();
+    sc.Query.Append("SET NOCOUNT ON; "); // Reduce network traffic
+    
+    // Your update logic here
+    var updateSql = await BuildUpdateAsync(user);
+    sc.Query.Append(updateSql.Query.ToString());
+    
+    return await sc.ExecuteNonQueryAsync();
+}
+</pre>
+
+=== PostgreSQL Optimizations ===
+
+<pre>
+// Connection string optimizations
+"Host=myhost;Database=mydb;Username=myuser;Password=mypass;" +
+"Maximum Pool Size=200;" +
+"Connection Lifetime=300;" +            // 5 minutes
+"Command Timeout=120;" +
+"Server Compatibility Mode=None;" +     // Best performance
+"No Reset On Close=true;" +             // Reuse connection state
+"Include Error Detail=true;"            // Better error messages
+
+// Use prepared statements for repeated queries
+public class PreparedQueryRepository : EntityHelper<User, Guid>
+{
+    public async Task<User?> GetByEmailOptimizedAsync(string email)
+    {
+        var sc = Context.CreateSqlContainer();
+        
+        // PostgreSQL-specific optimization: Use prepared statements
+        if (Context.Product == SupportedDatabase.PostgreSql)
+        {
+            sc.Query.Append("PREPARE get_user_by_email AS ");
+        }
+        
+        var emailParam = sc.CreateDbParameter("email", DbType.String, email);
+        sc.AddParameter(emailParam);
+        
+        sc.Query.Append($"SELECT * FROM {sc.WrapObjectName(TableName)} ")
+                .Append($"WHERE {sc.WrapObjectName("Email")} = {sc.MakeParameterName(emailParam)}");
+
+        await using var reader = await sc.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? await MapFromReaderAsync(reader) : null;
+    }
+}
+</pre>
+
+== Memory Management ==
+
+=== Efficient Reader Usage ===
+
+<pre>
+public async Task<IReadOnlyList<User>> GetLargeDatasetAsync()
+{
+    var results = new List<User>();
+    
+    // Use streaming approach for large datasets
+    var sc = Context.CreateSqlContainer($"SELECT * FROM {Context.WrapObjectName(TableName)}");
+    
+    await using var reader = await sc.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        // Process one row at a time to minimize memory usage
+        var user = await MapFromReaderAsync(reader);
+        results.Add(user);
+        
+        // Optional: Yield periodically for very large datasets
+        if (results.Count % 10000 == 0)
+        {
+            await Task.Yield(); // Allow other work to proceed
+        }
+    }
+    
+    return results;
+}
+
+// Alternative: Async enumerable for streaming
+public async IAsyncEnumerable<User> StreamUsersAsync(
+    [EnumeratorCancellation] CancellationToken cancellationToken = default)
+{
+    var sc = Context.CreateSqlContainer($"SELECT * FROM {Context.WrapObjectName(TableName)}");
+    
+    await using var reader = await sc.ExecuteReaderAsync();
+    while (await reader.ReadAsync() && !cancellationToken.IsCancellationRequested)
+    {
+        yield return await MapFromReaderAsync(reader);
+    }
+}
+</pre>
+
+== Load Testing Considerations ==
+
+<pre>
+public class LoadTestRepository : EntityHelper<User, Guid>
+{
+    public async Task SimulateHighLoadAsync()
+    {
+        // Test concurrent read operations
+        var readTasks = Enumerable.Range(1, 100)
+            .Select(async i =>
+            {
+                var user = await RetrieveAsync(Guid.NewGuid());
+                return user;
+            });
+
+        await Task.WhenAll(readTasks);
+
+        // Test concurrent write operations
+        var writeTasks = Enumerable.Range(1, 50)
+            .Select(async i =>
+            {
+                var user = new User
+                {
+                    UserId = Guid.NewGuid(),
+                    Email = $"loadtest{i}@example.com",
+                    Name = $"Load Test User {i}"
+                };
+                return await CreateAsync(user);
+            });
+
+        await Task.WhenAll(writeTasks);
+    }
+}
+</pre>
+
+== Performance Checklist ==
+
+=== Connection Management ===
+- ✅ Use `DbMode.Standard` in production
+- ✅ Configure appropriate connection pool sizes
+- ✅ Set reasonable connection timeouts
+- ✅ Monitor connection counts
+- ✅ Use `using` statements for proper disposal
+
+=== Query Optimization ===
+- ✅ Handle parameter limits (chunk large IN clauses)
+- ✅ Use efficient pagination patterns
+- ✅ Avoid SELECT * when possible
+- ✅ Use appropriate indexes on filtered columns
+- ✅ Consider query plan analysis
+
+=== Memory Management ===
+- ✅ Dispose readers and connections properly
+- ✅ Use streaming for large datasets
+- ✅ Implement appropriate caching strategies
+- ✅ Monitor memory usage under load
+
+=== Monitoring ===
+- ✅ Implement performance logging
+- ✅ Add health checks
+- ✅ Monitor slow queries
+- ✅ Track connection pool metrics
+- ✅ Set up alerting for performance degradation
+
+== Related Pages ==
+
+* [[Connection Management and DbMode]] - Connection lifecycle optimization
+* [[Error Handling]] - Exception handling strategies
+* [[Testing]] - Performance testing approaches
+* [[Deployment]] - Production optimization settings
+* [[Extending EntityHelper]] - Custom repository optimizations
