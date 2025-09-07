@@ -13,12 +13,14 @@
 
 == Instantiation ==
 <pre>
-var helper = new EntityHelper<User, Guid>(context, serviceProvider);
+var helper = new EntityHelper<User, Guid>(context, auditValueResolver);
 </pre>
 * <code>TEntity</code> your entity class
 * <code>TRowID</code> — the pseudokey type (typically int or Guid)
 * <code>context</code> — is the [[DatabaseContext]] that will be used to create sqlcontainers, sql wrapping characters, and parameters.
-* <code>serviceProvider</code> — is your dependency injection to grab additional items.
+* <code>auditValueResolver</code> — optional [[Audit Handling|IAuditValueResolver]] for audit field population
+* <code>enumParseBehavior</code> — optional [[Type Coercion|EnumParseFailureMode]] for enum parsing behavior
+* <code>logger</code> — optional ILogger for logging operations
 
 == Key Features ==
 
@@ -32,8 +34,11 @@ var helper = new EntityHelper<User, Guid>(context, serviceProvider);
 * <code>BuildCreate(entity)</code> — generates INSERT
 * <code>BuildRetrieve(ids)</code> — generates SELECT WHERE ID IN (...)
 * <code>BuildRetrieve(entities)</code> — generates SELECT with composite PK filters
-* <code>BuildUpdateAsync(entity)</code> — generates UPDATE (optionally checks version)
+* <code>Task&lt;ISqlContainer&gt; BuildUpdateAsync(entity)</code> — generates UPDATE (optionally checks version)
+* <code>Task&lt;ISqlContainer&gt; BuildUpdateAsync(entity, loadOriginal)</code> — generates UPDATE with change detection
 * <code>BuildDelete(id)</code> — generates DELETE
+* <code>Task&lt;TEntity&gt; CreateAsync(entity)</code> — executes INSERT and returns entity with populated ID
+* <code>Task&lt;int&gt; UpdateAsync(entity)</code> — executes UPDATE and returns affected rows
 
 == Row Mapping ==
 
@@ -54,8 +59,6 @@ var helper = new EntityHelper<User, Guid>(context, serviceProvider);
 * Columns that haven't changed will not be included in the UPDATE
 * This improves performance and avoids race conditions on unnecessary writes
 * Columns marked as <code>[CreatedBy]</code> or <code>[CreatedOn]</code> are always excluded from updates to preserve audit traceability
-
-
 * Version fields are incremented automatically during updates
 * If present, update WHERE clauses include <code>Version = ?</code> checks to enforce optimistic concurrency
 
