@@ -16,17 +16,19 @@ Advantages:
 
 == DbMode Enum ==
 <source lang="csharp">
+[Flags]
 public enum DbMode
 {
     Standard = 0,       // Recommended for production
     KeepAlive = 1,      // Keeps one sentinel connection open
     SingleWriter = 2,   // One pinned writer, concurrent ephemeral readers
-    SingleConnection = 4 // All work goes through one pinned connection
+    SingleConnection = 4, // All work goes through one pinned connection
+    Best = 15
 }
 </source>
 
 == Descriptions ==
-Use the lowest number (closest to Standard) possible for best results.
+Use the lowest number (closest to Standard) possible for best results. Best, will select the best operation mode for the connected DB.  
 
 === Standard ===
 * Recommended for production.
