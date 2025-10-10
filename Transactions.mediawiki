@@ -70,7 +70,27 @@ This is enforced at the method level and exists to assist developers using CQRS 
 
 == Nested Transactions ==
 
-Nested <code>TransactionContext</code> creation is supported, but the inner transaction is isolated and independent. There is no ambient or ambient-suppressed behavior like in Entity Framework.
+Nested <code>TransactionContext</code> creation is '''NOT supported'''. Attempting to call <code>BeginTransaction()</code> from within an existing <code>TransactionContext</code> will throw an <code>InvalidOperationException</code>.
+
+If you need nested transaction-like behavior, use savepoints instead:
+
+<pre>
+await using var tx = context.BeginTransaction();
+
+// Create savepoint
+await tx.SavepointAsync("before_update");
+
+try
+{
+    // Perform operations
+    await helper.UpdateAsync(entity);
+}
+catch
+{
+    // Rollback to savepoint
+    await tx.RollbackToSavepointAsync("before_update");
+}
+</pre>
 
 == Example ==
 

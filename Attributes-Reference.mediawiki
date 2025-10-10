@@ -221,19 +221,18 @@ public enum UserStatus { Active, Inactive, Suspended }
 [Column("status", DbType.String)]
 public UserStatus Status { get; set; }
 
-[EnumColumn(typeof(UserRole), EnumParseFailureMode.DefaultValue)]
+[EnumColumn(typeof(UserRole))]
 [Column("role", DbType.String)]
 public UserRole Role { get; set; }
 </pre>
 
 '''Parameters:'''
 * <code>enumType</code> (Type) — The enum type for conversion
-* <code>failureMode</code> (EnumParseFailureMode, optional) — How to handle invalid values
 
-'''Parse Failure Modes:'''
-* <code>ThrowException</code> (default) — Throw on invalid enum values
-* <code>DefaultValue</code> — Use default enum value (first defined)
-* <code>ReturnNull</code> — Return null for nullable enum properties
+'''Notes:'''
+* Enum parsing behavior is configured at the EntityHelper level via <code>EnumParseBehavior</code> property, not per-attribute
+* Invalid enum values throw by default, or can be configured to return default/null via EntityHelper configuration
+* Supports both string and integer storage in the database
 
 === JsonAttribute ===
 
@@ -250,19 +249,20 @@ public class UserPreferences
 [Column("preferences", DbType.String)]
 public UserPreferences? Preferences { get; set; }
 
-[Json(typeof(CustomConverter))]
+// Custom serializer options can be configured on the attribute property
+[Json(SerializerOptions = customOptions)]
 [Column("metadata", DbType.String)]
 public Dictionary<string, object>? Metadata { get; set; }
 </pre>
 
-'''Parameters:'''
-* <code>converterType</code> (Type, optional) — Custom JsonConverter type
+'''Properties:'''
+* <code>SerializerOptions</code> (JsonSerializerOptions, optional) — Custom serialization settings
 
 '''Behavior:'''
 * Automatically serializes/deserializes to/from JSON strings
 * Supports nullable properties (NULL database values)
 * Uses System.Text.Json by default
-* Custom converters must implement JsonConverter<T>
+* Customize serialization via SerializerOptions property
 
 == Attribute Combination Examples ==
 
