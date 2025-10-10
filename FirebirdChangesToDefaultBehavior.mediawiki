@@ -1,0 +1,170 @@
+= Firebird: Changes to Default Behavior =
+
+pengdows.crud applies specific session-level settings to ensure Firebird behaves consistently with SQL standards and provides optimal transaction isolation and SQL dialect compatibility.
+
+== Session Settings Injected ==
+
+<pre>
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SET SQL DIALECT 3;
+</pre>
+
+These session settings are injected automatically when a connection is opened. They ensure:
+
+{| class="wikitable"
+! Setting
+! Purpose
+! Default Behavior Without Setting
+|-
+| <code>SET TRANSACTION ISOLATION LEVEL READ COMMITTED</code>
+| Establishes consistent isolation level for all transactions
+| Firebird may use database-default isolation level, which can vary between installations and can cause inconsistent concurrency behavior
+|-
+| <code>SET SQL DIALECT 3</code>
+| Ensures modern SQL syntax and behavior is available
+| Older Firebird databases may default to Dialect 1, which has limited SQL feature support and different data type behaviors
+|}
+
+== Implications for Developers ==
+
+* Transactions behave consistently with READ COMMITTED isolation, preventing phantom reads while allowing concurrent access
+* All modern SQL features and data types are available (64-bit integers, proper DATE/TIME types, etc.)
+* String comparisons and sorting follow modern collation rules
+* Numeric data types behave consistently with SQL standards
+* Eliminates compatibility issues when migrating from older Firebird versions
+
+== SQL Dialect Differences ==
+
+Firebird's SQL Dialect setting is crucial for compatibility:
+
+{| class="wikitable"
+! Dialect 1 (Legacy)
+! Dialect 3 (Modern - Used by pengdows.crud)
+|-
+| 32-bit integers only
+| 64-bit BIGINT support
+|-
+| Limited DATE type (includes time)
+| Separate DATE, TIME, and TIMESTAMP types
+|-
+| Case-insensitive string comparisons
+| Case-sensitive comparisons with proper collation
+|-
+| Limited SQL syntax support
+| Full modern SQL syntax support
+|-
+| Legacy behavior for numeric operations
+| Standard SQL numeric behavior
+|}
+
+== Version-Specific Features ==
+
+Firebird's feature support varies by version. pengdows.crud automatically detects and enables features based on your Firebird version:
+
+{| class="wikitable"
+! Feature
+! Minimum Version
+! Notes
+|-
+| MERGE Statement
+| Firebird 2.0+
+| Full SQL standard MERGE for complex upsert operations
+|-
+| Window Functions
+| Firebird 3.0+
+| Advanced analytical SQL capabilities including OVER clauses
+|-
+| Common Table Expressions (CTEs)
+| Firebird 2.0+
+| Recursive and non-recursive WITH clauses
+|-
+| Array Types
+| Firebird 1.0+
+| Native array column support (enabled for all versions)
+|-
+| Savepoints
+| Firebird 1.5+
+| Nested transaction control within transactions (enabled for all supported versions)
+|}
+
+== Connection Management ==
+
+Firebird connection behavior varies by deployment mode:
+
+=== Server Mode ===
+* Use [[Connection Management and DbMode#Standard|Standard]] mode
+* Supports multiple concurrent connections
+* Full transaction isolation and locking
+* Optimal for production multi-user environments
+
+=== Embedded Mode ===
+* Use [[Connection Management and DbMode#KeepAlive|KeepAlive]] mode  
+* Single connection per database file
+* Reduces connection overhead
+* Ideal for desktop applications and local development
+
+== Parameter Syntax ==
+
+Firebird uses <code>@parameter</code> syntax for named parameters:
+
+<pre>
+SELECT * FROM users WHERE user_id = @userId AND status = @userStatus
+</pre>
+
+== Unique Firebird Features ==
+
+=== Array Types ===
+Firebird has native support for array columns, which pengdows.crud handles automatically:
+
+<pre>
+-- Firebird SQL
+CREATE TABLE example (
+    id INTEGER,
+    tags INTEGER[10],  -- Array of up to 10 integers
+    scores FLOAT[5]    -- Array of up to 5 floats
+);
+</pre>
+
+=== Generators (Sequences) ===
+Firebird uses generators for auto-incrementing values:
+
+<pre>
+-- Automatically handled by pengdows.crud for ID columns
+CREATE GENERATOR user_id_gen;
+CREATE TRIGGER user_id_trigger FOR users
+    BEFORE INSERT AS
+BEGIN
+    NEW.id = GEN_ID(user_id_gen, 1);
+END
+</pre>
+
+== SQL Standard Compliance ==
+
+Firebird has solid SQL standard compliance:
+
+* **Firebird 4.0+**: SQL:2011 compliance with modern features and improved performance
+* **Firebird 3.0+**: SQL:2008 compliance with window functions and enhanced capabilities  
+* **Firebird 2.5+**: SQL:2003 compliance with good standards adherence
+* **Firebird 2.0+**: SQL:99 compliance with MERGE and CTE support
+
+== Transaction Isolation Behavior ==
+
+Firebird's READ COMMITTED isolation level provides:
+
+* **Read Consistency**: Sees committed changes from other transactions
+* **Write Protection**: Prevents lost updates through record versioning
+* **Deadlock Avoidance**: Automatic deadlock detection and resolution
+* **Concurrency**: Multiple readers don't block writers and vice versa
+
+== Performance Considerations ==
+
+* Firebird uses multi-version concurrency control (MVCC) for excellent concurrent access
+* Regular database maintenance with <code>gfix -sweep</code> recommended for optimal performance
+* Statistics should be updated periodically for query optimization
+* Consider page size settings (4KB, 8KB, 16KB) based on typical record size
+
+== Related Documentation ==
+
+* [[Supported Databases]] - Full database compatibility matrix
+* [[Connection Management and DbMode]] - Optimal connection strategies for different Firebird deployment modes  
+* [https://firebirdsql.org/en/documentation/ Firebird Documentation Project]

@@ -94,7 +94,7 @@ catch
 </pre>
 
 == Related Pages ==
-* [[Connection_Management_and_DbMode|DbMode Documentation]]
+* [[Connection-Management-and-DbMode|DbMode Documentation]]
 * [[EntityHelper|EntityHelper<T, TID>]]
 * [[SqlContainer]]
 * [[Supported Databases]]

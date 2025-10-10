@@ -14,41 +14,62 @@ The following databases are directly tested and supported:
 * [[SQLServerChangesToDefaultBehavior|Changes to default behavior]] for SQL Server.
 
 === PostgreSQL ===
-* Full support.
+* Full support with excellent SQL standard compliance.
 * Uses standard ANSI syntax and behaves well with all major features.
+* Version-dependent features: JSON support (9.0+), MERGE statements (15.0+), Window Functions (8.4+).
+* [[PostgreSQLChangesToDefaultBehavior|Session settings applied automatically]] for standard compliance.
 
 === CockroachDB ===
 * Fully supported with enforced SERIALIZABLE isolation level.
 * Treated as a special case in transaction logic.
 
 === Oracle ===
-* Supported with known quirks:
-** NUMBER type coercion is handled automatically.
-** Stored procedure call syntax is nonstandard (<code>BEGIN ... END</code>) and injected accordingly.
+* Supported with enterprise-grade features and strong SQL compliance.
+* NUMBER type coercion is handled automatically.
+* Stored procedure call syntax is nonstandard (<code>BEGIN ... END</code>) and injected accordingly.
+* Version-dependent features: JSON support (12c+), advanced SQL features.
+* [[OracleChangesToDefaultBehavior|Date format standardization]] applied via session settings.
 
 === MySQL ===
-* Fully supported with overrides:
-** Must be configured to conform to ANSI SQL standards (e.g., using single quotes for strings).
-** Handles MySQL’s quirk where date fields return as strings.
-** [[MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MySQL.
+* Fully supported with automatic ANSI SQL standards enforcement.
+* Handles MySQL's quirk where date fields return as strings.
+* Version-dependent features: JSON support (5.7+), Window Functions and CTEs (8.0+).
+* Uses ON DUPLICATE KEY UPDATE for upsert operations (not INSERT ON CONFLICT).
+* [[MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MySQL.
 
 === MariaDB ===
-* Fully supported with overrides:
-** Must be configured to conform to ANSI SQL standards (e.g., using single quotes for strings).
-** Handles MySQL’s quirk where date fields return as strings.
-** [[MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MariaDB.
+* Fully supported using the same MySQL dialect with automatic ANSI SQL standards enforcement.
+* Handles MySQL's quirk where date fields return as strings.
+* Version-dependent features: JSON support (10.2+), Window Functions and CTEs (10.2+).
+* Uses ON DUPLICATE KEY UPDATE for upsert operations (not INSERT ON CONFLICT).
+* [[MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MariaDB.
 
 === SQLite ===
-* Supported using fallback metadata (simulated GetSchema). Good for lightweight testing and dev scenarios.
-* Behaves like a file-based DB unless using an in-memory connection string.
+* Supported using fallback metadata (simulated GetSchema). Excellent for testing, development, and embedded scenarios.
+* Version-dependent features: JSON support (3.45+), Window Functions (3.25+), CTEs (3.8.3+).
+* INSERT ON CONFLICT support for upsert operations, Savepoints for nested transactions.
 * In-memory: [[Connection Management and DbMode#SingleConnection|SingleConnection]] is enforced automatically.
 * File-based: [[Connection Management and DbMode#SingleWriter|SingleWriter]] is enforced automatically.
+* [[SqliteChangesToDefaultBehavior|Foreign key enforcement]] and other reliability improvements applied automatically.
 * See [[Connection Pooling]] for provider behavior and limitations.
 
 === Firebird ===
-* Tested and supported via container (does not require embedded mode).
-* Use [[Connection Management and DbMode#Standard|Standard]] for the server.
-* Use [[Connection Management and DbMode#KeepAlive|KeepAlive]] for embedded.
+* Fully supported with strong SQL standard compliance and enterprise features.
+* Version-dependent features: MERGE statements (2.0+), Window Functions (3.0+), CTEs (2.0+), Array types.
+* Savepoint support for nested transactions within larger transactions.
+* Use [[Connection Management and DbMode#Standard|Standard]] for server mode.
+* Use [[Connection Management and DbMode#KeepAlive|KeepAlive]] for embedded mode.
+* [[FirebirdChangesToDefaultBehavior|SQL Dialect 3 and transaction isolation]] applied automatically.
+
+=== DuckDB ===
+* Fully supported with excellent SQL standard compliance (SQL:2016).
+* Modern analytical database with in-process execution.
+* Advanced features: JSON types, arrays, window functions, common table expressions (CTEs).
+* Uses <code>$</code> parameter syntax for named parameters.
+* Enforced SERIALIZABLE isolation level for consistency.
+* Perfect for analytical workloads, data science, and embedded analytics.
+* In-memory: [[Connection Management and DbMode#SingleConnection|SingleConnection]] is enforced automatically.
+* File-based: [[Connection Management and DbMode#SingleWriter|SingleWriter]] is enforced automatically.
 
 == Database Support Criteria ==
 
@@ -81,6 +102,6 @@ If you’re using an uncommon database and want to try it, start by:
 
 == Related Pages ==
 * [[Connection Management and DbMode|DbMode Documentation]]
-* [[Audit Handling]]
+* [[Audit-Handling]]
 * [[SqlContainer]]
 * [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]]

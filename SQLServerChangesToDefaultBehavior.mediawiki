@@ -1,60 +1,26 @@
 = SQL Server: Changes to Default Behavior =
 
-pengdows.crud provides full support for Microsoft SQL Server, including LocalDB and Express editions. Several specific behaviors and session settings are applied to ensure compatibility, performance, and correctness.
+pengdows.crud provides full support for Microsoft SQL Server, including LocalDB and Express editions. Specific session settings are applied automatically to ensure ANSI compliance, compatibility with advanced features, and consistent behavior across installations.
 
-== Indexed Views ==
-
-SQL Server enforces strict session settings in order to use [https://learn.microsoft.com/en-us/sql/relational-databases/views/create-indexed-views indexed views]. Without these, queries can silently be rejected from using indexes. pengdows.crud sets these options automatically using the <code>CheckForSqlServerSettings()</code> method.
-
-The following session options are required:
+== Session Settings Injected ==
 
 <pre>
+SET NOCOUNT ON;
 SET ANSI_NULLS ON;
-SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
 SET ANSI_WARNINGS ON;
-SET CONCAT_NULL_YIELDS_NULL ON;
 SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
 SET NUMERIC_ROUNDABORT OFF;
+SET NOCOUNT OFF;
 </pre>
 
-These settings are described in greater detail in this article:
-[https://www.codeproject.com/Articles/55471/Working-Around-Issues-When-Using-SQL-Server-Indexe Working Around Issues When Using SQL Server Indexed Views]
+These session settings are injected automatically when a connection is opened. They ensure compatibility with indexed views, computed columns, deterministic functions, and ANSI SQL standards.
 
-== Stored Procedure Handling ==
+== Why These Settings Are Required ==
 
-pengdows.crud uses `CommandType.StoredProcedure` to detect when to generate `EXEC` statements. This is handled transparently.
-
-* `SqlContainer` will inject `EXEC procName` when the command type is set.
-* Parameters are passed positionally or named depending on SQL Server's support.
-
-== Isolation Levels ==
-
-SQL Server defaults to `READ COMMITTED`, which pengdows.crud uses as its minimum for write operations.
-
-* Read-only transactions can request `REPEATABLE READ` or higher.
-* Transaction context will automatically raise lower isolation levels.
-
-== Quoting and Identifiers ==
-
-* Object identifiers are wrapped <code>"</code> double quotes as that is the default for most DBs and it is enabled using <code>SET QUOTED_IDENTIFIERS ON</code>
-* Named parameters use the <code>@</code> prefix: <code>@Id</code>, <code>@Email</code>
-
-== LocalDB / Development Mode ==
-
-* When using SQL Server Express LocalDB, use [[Connection Management and DbMode#KeepAlive|KeepAlive]] mode to prevent database unload.
-
-== Session Settings Summary ==
-
-The following settings are applied automatically by `CheckForSqlServerSettings()` to ensure ANSI compliance and compatibility with indexed views, computed columns, and deterministic expressions:
-
-<pre>
-SET ANSI_NULLS ON;
-SET QUOTED_IDENTIFIER ON;
-SET ANSI_WARNINGS ON;
-SET CONCAT_NULL_YIELDS_NULL ON;
-SET ARITHABORT ON;
-SET NUMERIC_ROUNDABORT OFF;
-</pre>
+Most of these settings are not defaults in SQL Server for legacy compatibility reasons. They are essential for modern SQL Server development:
 
 === Why These Are Not SQL Server Defaults ===
 
@@ -94,7 +60,95 @@ These settings align SQL Server behavior with ANSI SQL and make it act more like
 
 You can read more on the rationale and details in [https://www.codeproject.com/Articles/55471/Working-Around-Issues-When-Using-SQL-Server-Indexe this CodeProject article].
 
-Settings applied at connection open:
+== SQL Server-Specific Performance Considerations ==
+
+=== Clustered Index Behavior ===
+
+SQL Server uniquely allows separation of Primary Key from Clustered Index:
+
+* '''Primary Keys are clustered by default''' - but this can be changed
+* '''Use NONCLUSTERED''' on business keys when clustering should be elsewhere
+* '''Cluster on your dominant query pattern''' - often time-based columns
+
+'''Example - Business Key as Clustered PK (typical user table):'''
+<syntaxhighlight lang="sql">
+CREATE TABLE dbo.Users(
+  Id UNIQUEIDENTIFIER NOT NULL DEFAULT NEWSEQUENTIALID(),     -- Time-ordered surrogate
+  Username NVARCHAR(50) NOT NULL,                             -- Business identity
+  Email NVARCHAR(255) NOT NULL,
+  CreatedUtc DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  
+  CONSTRAINT PK_Users PRIMARY KEY CLUSTERED (Username),       -- Business key + clustering
+  CONSTRAINT UQ_Users_Id UNIQUE (Id),                         -- Surrogate for FKs
+  CONSTRAINT UQ_Users_Email UNIQUE (Email)                    -- Email uniqueness
+);
+</syntaxhighlight>
+
+'''Example - Separating PK from Clustering (for log/time-series tables):'''
+<syntaxhighlight lang="sql">
+CREATE TABLE dbo.AuditLogs(
+  Id UNIQUEIDENTIFIER NOT NULL DEFAULT NEWSEQUENTIALID(),     -- Time-ordered surrogate
+  EventType NVARCHAR(50) NOT NULL,                            -- Business categorization
+  UserId UNIQUEIDENTIFIER NULL,
+  OccurredUtc DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+  
+  CONSTRAINT PK_AuditLogs PRIMARY KEY NONCLUSTERED (Id),      -- Business key as non-clustered
+  CONSTRAINT UQ_AuditLogs_EventType_Time UNIQUE (EventType, OccurredUtc)
+);
+
+-- Cluster on time for range queries (append-heavy, time-based access)
+CREATE CLUSTERED INDEX CX_AuditLogs_OccurredUtc ON dbo.AuditLogs(OccurredUtc);
+</syntaxhighlight>
+
+=== Avoid Random Clustering ===
+
+'''❌ Performance Anti-Pattern:'''
+<syntaxhighlight lang="sql">
+-- Random UUIDs cause page splits and fragmentation
+CREATE TABLE users (id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID());
+</syntaxhighlight>
+
+'''✅ Better Approaches:'''
+<syntaxhighlight lang="sql">
+-- Option 1: SQL Server's time-ordered GUIDs
+CREATE TABLE users (id UNIQUEIDENTIFIER DEFAULT NEWSEQUENTIALID());
+
+-- Option 2: Application-generated UUIDv7 (pengdows.crud)
+CREATE TABLE users (
+  id UNIQUEIDENTIFIER NOT NULL,     -- Generated by Uuid7Optimized.NewUuid7()
+  username NVARCHAR(50) NOT NULL,
+  created_utc DATETIME2 DEFAULT SYSUTCDATETIME()
+);
+
+-- Option 3: Separate clustering from identity
+CREATE TABLE users (
+  id UNIQUEIDENTIFIER DEFAULT NEWID(),
+  username NVARCHAR(50),
+  created_utc DATETIME2 DEFAULT SYSUTCDATETIME(),
+  
+  PRIMARY KEY NONCLUSTERED (username),
+  UNIQUE (id)
+);
+CREATE CLUSTERED INDEX CX_users_time ON users(created_utc);
+</syntaxhighlight>
+
+'''With pengdows.crud UUIDv7:'''
+<syntaxhighlight lang="csharp">
+// Entity with UUIDv7 surrogate key
+public class User 
+{
+    [Id, Column("id")]
+    public Guid Id { get; set; } = Uuid7Optimized.NewUuid7();  // Time-ordered clustering
+    
+    [PrimaryKey, Column("username")]  
+    public string Username { get; set; }  // Business identity
+    
+    [Column("created_utc")]
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+}
+</syntaxhighlight>
+
+=== Session Settings Applied ===
 
 <pre>
 SET ANSI_NULLS ON;
@@ -102,18 +156,19 @@ SET QUOTED_IDENTIFIER ON;
 SET ANSI_WARNINGS ON;
 SET CONCAT_NULL_YIELDS_NULL ON;
 SET ARITHABORT ON;
-SET NUMERIC_ROUNDABORT OFF;
+SET NUMERIC_ROUNDABOUT OFF;
 </pre>
 
 These ensure compatibility with:
 * Indexed views
-* Computed columns
+* Computed columns  
 * Deterministic functions
+* Standards-compliant behavior
 
 == Related Pages ==
 
 * [[Supported Databases]]
-* [[Connection_Management_and_DbMode|DbMode Documentation]]
+* [[Connection-Management-and-DbMode|DbMode Documentation]]
 * [[Transactions]]
 * [[SqlContainer]]
 * [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]]

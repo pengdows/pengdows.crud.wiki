@@ -27,18 +27,35 @@ var helper = new EntityHelper<User, Guid>(context, auditValueResolver);
 * Requires exactly one <code>[Id]</code> property
 * Supports multi-column <code>[PrimaryKey]</code> fields
 * Supports <code>[Version]</code> field for optimistic concurrency
-* Handles <code>[CreatedBy]</code>, <code>[CreatedOn]</code>, <code>[LastUpdatedBy]</code>, <code>[LastUpdatedOn]</code> automatically via DI using the [[Audit_Handling|Audit Handling]]
+* Handles <code>[CreatedBy]</code>, <code>[CreatedOn]</code>, <code>[LastUpdatedBy]</code>, <code>[LastUpdatedOn]</code> automatically via DI using the [[Audit-Handling|Audit Handling]]
 
 == CRUD Methods ==
 
-* <code>BuildCreate(entity)</code> — generates INSERT
-* <code>BuildRetrieve(ids)</code> — generates SELECT WHERE ID IN (...)
-* <code>BuildRetrieve(entities)</code> — generates SELECT with composite PK filters
-* <code>Task&lt;ISqlContainer&gt; BuildUpdateAsync(entity)</code> — generates UPDATE (optionally checks version)
-* <code>Task&lt;ISqlContainer&gt; BuildUpdateAsync(entity, loadOriginal)</code> — generates UPDATE with change detection
-* <code>BuildDelete(id)</code> — generates DELETE
-* <code>Task&lt;TEntity&gt; CreateAsync(entity)</code> — executes INSERT and returns entity with populated ID
-* <code>Task&lt;int&gt; UpdateAsync(entity)</code> — executes UPDATE and returns affected rows
+=== Build Methods (Return ISqlContainer for Composition) ===
+
+* <code>ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null)</code> — generates INSERT statement
+* <code>ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null)</code> — generates SELECT with no WHERE clause
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection&lt;TRowID&gt;? listOfIds, IDatabaseContext? context = null)</code> — generates SELECT WHERE ID IN (...)
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection&lt;TRowID&gt;? listOfIds, string alias, IDatabaseContext? context = null)</code> — generates SELECT with alias
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection&lt;TEntity&gt;? listOfObjects, IDatabaseContext? context = null)</code> — generates SELECT with composite PK filters
+* <code>Task&lt;ISqlContainer&gt; BuildUpdateAsync(TEntity entity, IDatabaseContext? context = null)</code> — generates UPDATE statement
+* <code>Task&lt;ISqlContainer&gt; BuildUpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null)</code> — generates UPDATE, optionally comparing against original
+* <code>ISqlContainer BuildDelete(TRowID id, IDatabaseContext? context = null)</code> — generates DELETE statement
+* <code>ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null)</code> — generates provider-specific UPSERT statement
+
+=== Execute Methods (Execute SQL and Return Results) ===
+
+* <code>Task&lt;bool&gt; CreateAsync(TEntity entity, IDatabaseContext context)</code> — executes INSERT, returns true if exactly 1 row affected
+* <code>Task&lt;int&gt; UpdateAsync(TEntity entity, IDatabaseContext? context = null)</code> — executes UPDATE, returns affected row count
+* <code>Task&lt;int&gt; UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null)</code> — executes UPDATE with optional original loading
+* <code>Task&lt;int&gt; DeleteAsync(TRowID id, IDatabaseContext? context = null)</code> — executes DELETE for single ID, returns affected row count
+* <code>Task&lt;int&gt; DeleteAsync(IEnumerable&lt;TRowID&gt; ids, IDatabaseContext? context = null)</code> — executes DELETE for multiple IDs, returns affected row count
+* <code>Task&lt;int&gt; UpsertAsync(TEntity entity, IDatabaseContext? context = null)</code> — executes UPSERT, returns affected row count
+* <code>Task&lt;List&lt;TEntity&gt;&gt; RetrieveAsync(IEnumerable&lt;TRowID&gt; ids, IDatabaseContext? context = null)</code> — loads multiple entities by IDs
+* <code>Task&lt;TEntity?&gt; RetrieveOneAsync(TRowID id, IDatabaseContext? context = null)</code> — loads single entity by ID
+* <code>Task&lt;TEntity?&gt; RetrieveOneAsync(TEntity objectToRetrieve, IDatabaseContext? context = null)</code> — loads single entity by composite key
+* <code>Task&lt;TEntity?&gt; LoadSingleAsync(ISqlContainer sc)</code> — materializes single entity from custom SQL container
+* <code>Task&lt;List&lt;TEntity&gt;&gt; LoadListAsync(ISqlContainer sc)</code> — materializes list of entities from custom SQL container
 
 == Row Mapping ==
 
@@ -85,5 +102,5 @@ var helper = new EntityHelper<User, Guid>(context, auditValueResolver);
 * [[SqlContainer]]
 * [[DatabaseContext]]
 * [[Audit Handling]]
-* [[Type_Coercion|Type Coercion]]
+* [[Type-Coercion|Type Coercion]]
 * [[Supported Databases]]
