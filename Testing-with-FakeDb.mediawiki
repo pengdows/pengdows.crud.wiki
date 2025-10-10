@@ -171,6 +171,7 @@ public void TestCustomFailureException()
 
 <pre>
 using pengdows.crud.fakeDb;
+using pengdows.crud.Tests.fakeDb;  // ConnectionFailureHelper is a test helper
 
 [Test]
 public void TestDatabaseContextFailureHandling()
