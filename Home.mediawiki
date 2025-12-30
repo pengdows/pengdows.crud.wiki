@@ -1,6 +1,5 @@
 = Welcome to pengdows.crud =
 
-This documentation is for a new project, and IN PROGRESS.
 
 pengdows.crud is a high-performance, low-friction data access layer designed for .NET developers who want full control, strong typing, and predictable SQL without the bloat or unpredictability of traditional ORMs.
 
@@ -213,7 +212,7 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 
 |-
 | '''Connection mode control'''
-| ✅ Fine-grained (DbMode: New, Shared, KeepAlive)
+| ✅ Fine-grained (DbMode: Standard, KeepAlive, SingleWriter, SingleConnection, Best)
 | ❌ None
 | ❌ None
 | ⚠️ Manual per-query

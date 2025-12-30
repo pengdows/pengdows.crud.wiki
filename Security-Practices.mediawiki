@@ -160,15 +160,21 @@ public class SecureTenantResolver : ITenantConnectionResolver
 {
     private readonly IHttpContextAccessor _httpContext;
     
-    public async Task<string> ResolveConnectionStringAsync()
+    public IDatabaseContextConfiguration GetDatabaseContextConfiguration(string tenant)
     {
-        var tenantId = ResolveTenantId();
+        var tenantId = tenant;
         
         // Validate user has access to this tenant
-        if (!await _authService.HasTenantAccessAsync(GetCurrentUserId(), tenantId))
+        if (!UserHasTenantAccess(GetCurrentUserId(), tenantId))
             throw new UnauthorizedAccessException();
-            
-        return GetTenantConnectionString(tenantId);
+
+        return new DatabaseContextConfiguration
+        {
+            ProviderName = SupportedDatabase.SqlServer.ToString(),
+            ConnectionString = GetTenantConnectionString(tenantId),
+            DbMode = DbMode.Best,
+            ReadWriteMode = ReadWriteMode.ReadWrite
+        };
     }
     
     private string ResolveTenantId()

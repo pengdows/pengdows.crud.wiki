@@ -30,26 +30,12 @@ pengdows.crud integrates with .NET's built-in logging infrastructure to provide 
 Track key performance indicators automatically:
 
 <syntaxhighlight lang="csharp">
-public class DiagnosticsDatabaseContext : DatabaseContext
+public static class DiagnosticsSqlContainerFactory
 {
-    private readonly IMetrics _metrics;
-    private readonly ILogger<DiagnosticsDatabaseContext> _logger;
-    
-    public DiagnosticsDatabaseContext(
-        string connectionString, 
-        DbProviderFactory factory,
-        IMetrics metrics,
-        ILogger<DiagnosticsDatabaseContext> logger) 
-        : base(connectionString, factory)
+    public static ISqlContainer Create(DatabaseContext context, IMetrics metrics, ILogger logger, string? query = null)
     {
-        _metrics = metrics;
-        _logger = logger;
-    }
-    
-    public override async Task<ISqlContainer> CreateSqlContainerAsync()
-    {
-        var container = await base.CreateSqlContainerAsync();
-        return new DiagnosticsSqlContainer(container, _metrics, _logger);
+        var container = context.CreateSqlContainer(query);
+        return new DiagnosticsSqlContainer(container, metrics, logger);
     }
 }
 

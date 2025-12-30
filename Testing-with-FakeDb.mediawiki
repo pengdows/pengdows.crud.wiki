@@ -324,7 +324,7 @@ public async Task TestAuditFieldsPopulated()
 public void TestKeepAliveMode()
 {
     var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
-    var context = new DatabaseContext("test", factory, connectionMode: DbMode.KeepAlive);
+    var context = new DatabaseContext("test", factory, mode: DbMode.KeepAlive);
     
     // Test that connections are reused in KeepAlive mode
     var conn1 = context.GetConnection(ExecutionType.Read);
@@ -498,6 +498,6 @@ Use real databases for:
 
 * [[Quick Start Guide]] — Basic testing setup
 * [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]] — Core functionality being tested
-* [[Connection Management and DbMode]] — Testing connection modes
+* [[Connection Management and DbMode]] — Testing DbMode behavior
 * [[Transactions]] — Testing transactional behavior
 * [[Supported Databases]] — Real database provider information

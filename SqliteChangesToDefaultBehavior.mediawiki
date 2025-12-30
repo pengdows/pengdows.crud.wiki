@@ -173,7 +173,7 @@ SQLite has some inherent limitations that pengdows.crud works around:
 | Uses INSERT ON CONFLICT for upsert operations
 |-
 | Single writer at a time
-| Automatic SingleWriter connection mode
+| Automatic SingleWriter DbMode
 |-
 | No user/role security
 | File system permissions control access

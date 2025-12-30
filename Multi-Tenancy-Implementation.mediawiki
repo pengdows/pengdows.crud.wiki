@@ -1,641 +1,108 @@
 = Multi-Tenancy Implementation =
 
-pengdows.crud provides robust multi-tenant support through connection-level isolation, ensuring complete data separation between tenants while maintaining performance and security.
+pengdows.crud supports **tenant-per-database only**. Each tenant has its own database and its own cached `DatabaseContext`.
+Schema-per-tenant and shared-database tenancy are intentionally not supported.
 
-== Tenancy Models ==
+== Core Components ==
 
-=== Database-Per-Tenant (Recommended) ===
-Each tenant gets their own database with identical schemas. Provides the highest level of isolation and security.
+* '''ITenantConnectionResolver''' — returns a `DatabaseContextConfiguration` for a tenant ID.
+* '''TenantContextRegistry''' — caches one `DatabaseContext` per tenant (singleton per connection string).
+* '''AddMultiTenancy(...)''' — binds configuration and registers the resolver + registry.
 
-'''Advantages:'''
-* Complete data isolation
-* Independent scaling and backup strategies
-* Regulatory compliance friendly
-* Easy tenant migration and archiving
+== Configuration (appsettings.json) ==
 
-'''Trade-offs:'''
-* More complex deployment and maintenance
-* Higher infrastructure costs
-* Schema migrations must be applied to all tenant databases
-
-=== Schema-Per-Tenant ===
-Single database with separate schemas for each tenant.
-
-'''Advantages:'''
-* Good isolation with shared infrastructure
-* Easier backup and maintenance than database-per-tenant
-* Cost-effective for many small tenants
-
-'''Trade-offs:'''
-* Shared database performance impact
-* More complex access control
-* Risk of cross-tenant data leakage if misconfigured
-
-=== Shared Database with Tenant ID ===
-Single database with TenantId columns on all tables.
-
-'''Advantages:'''
-* Simplest to implement and maintain
-* Most cost-effective
-* Easy reporting across tenants
-
-'''Trade-offs:'''
-* Highest risk of data leakage
-* Complex row-level security requirements
-* Difficult tenant data purging
-
-== Database-Per-Tenant Implementation ==
-
-=== Tenant Connection Resolver ===
-
-<syntaxhighlight lang="csharp">
-public interface ITenantConnectionResolver
+<pre>
 {
-    Task<string> ResolveConnectionStringAsync();
-    Task<ITenantInformation> GetCurrentTenantAsync();
+  "MultiTenant": {
+    "Tenants": [
+      {
+        "Name": "tenant-a",
+        "DatabaseContextConfiguration": {
+          "ProviderName": "Npgsql",
+          "ConnectionString": "Host=pg;Database=tenant_a;Username=app;Password=secret",
+          "DbMode": "Best",
+          "ReadWriteMode": "ReadWrite"
+        }
+      },
+      {
+        "Name": "tenant-b",
+        "DatabaseContextConfiguration": {
+          "ProviderName": "Sqlite",
+          "ConnectionString": "Data Source=tenant_b.db",
+          "DbMode": "SingleWriter",
+          "ReadWriteMode": "ReadWrite"
+        }
+      }
+    ]
+  }
 }
+</pre>
 
-public class DatabasePerTenantResolver : ITenantConnectionResolver
+== DI Setup ==
+
+<pre>
+// Register provider factories by name (must match ProviderName above)
+services.AddKeyedSingleton<DbProviderFactory>("Npgsql", (_, _) => NpgsqlFactory.Instance);
+services.AddKeyedSingleton<DbProviderFactory>("Sqlite", (_, _) => SqliteFactory.Instance);
+
+// Register tenant resolver + registry
+services.AddMultiTenancy(configuration);
+</pre>
+
+== Runtime Usage ==
+
+<pre>
+public class TenantOrderService
 {
-    private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly IConfiguration _configuration;
-    private readonly ILogger<DatabasePerTenantResolver> _logger;
-    private readonly ITenantRegistry _tenantRegistry;
-    
-    public DatabasePerTenantResolver(
-        IHttpContextAccessor httpContextAccessor,
-        IConfiguration configuration,
-        ILogger<DatabasePerTenantResolver> logger,
-        ITenantRegistry tenantRegistry)
+    private readonly ITenantContextRegistry _registry;
+
+    public TenantOrderService(ITenantContextRegistry registry)
     {
-        _httpContextAccessor = httpContextAccessor;
-        _configuration = configuration;
-        _logger = logger;
-        _tenantRegistry = tenantRegistry;
+        _registry = registry;
     }
-    
-    public async Task<string> ResolveConnectionStringAsync()
+
+    public async Task<Order?> GetOrderAsync(string tenantId, int id)
     {
-        var tenant = await GetCurrentTenantAsync();
-        
-        // Validate tenant exists and is active
-        if (!await _tenantRegistry.IsTenantActiveAsync(tenant.Id))
-        {
-            throw new UnauthorizedAccessException($"Tenant {tenant.Id} is not active");
-        }
-        
-        // Get base connection string from configuration
-        var baseConnectionString = _configuration.GetConnectionString("TenantTemplate")
-            ?? throw new InvalidOperationException("TenantTemplate connection string not configured");
-        
-        // Replace database name with tenant-specific database
-        var connectionStringBuilder = new SqlConnectionStringBuilder(baseConnectionString)
-        {
-            InitialCatalog = $"tenant_{tenant.DatabaseName}"
-        };
-        
-        _logger.LogDebug("Resolved tenant {TenantId} to database {DatabaseName}", 
-            tenant.Id, connectionStringBuilder.InitialCatalog);
-        
-        return connectionStringBuilder.ConnectionString;
-    }
-    
-    public async Task<ITenantInformation> GetCurrentTenantAsync()
-    {
-        var tenantId = ResolveTenantIdentifier();
-        
-        var tenant = await _tenantRegistry.GetTenantAsync(tenantId);
-        if (tenant == null)
-        {
-            throw new UnauthorizedAccessException($"Unknown tenant: {tenantId}");
-        }
-        
-        return tenant;
-    }
-    
-    private string ResolveTenantIdentifier()
-    {
-        var httpContext = _httpContextAccessor.HttpContext;
-        if (httpContext == null)
-        {
-            throw new InvalidOperationException("No HTTP context available for tenant resolution");
-        }
-        
-        // Option 1: Subdomain-based tenancy
-        var host = httpContext.Request.Host.Host;
-        if (host.Contains('.'))
-        {
-            var subdomain = host.Split('.')[0];
-            if (!string.Equals(subdomain, "www", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(subdomain, "api", StringComparison.OrdinalIgnoreCase))
-            {
-                return subdomain;
-            }
-        }
-        
-        // Option 2: Header-based tenancy
-        if (httpContext.Request.Headers.TryGetValue("X-Tenant-Id", out var headerTenantId))
-        {
-            return headerTenantId.ToString();
-        }
-        
-        // Option 3: JWT claims-based tenancy
-        var tenantClaim = httpContext.User.FindFirstValue("tenant_id");
-        if (!string.IsNullOrEmpty(tenantClaim))
-        {
-            return tenantClaim;
-        }
-        
-        // Option 4: Path-based tenancy
-        var pathSegments = httpContext.Request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (pathSegments?.Length > 1 && pathSegments[0] == "tenant")
-        {
-            return pathSegments[1];
-        }
-        
-        throw new UnauthorizedAccessException("Unable to resolve tenant identifier");
+        var ctx = _registry.GetContext(tenantId);
+        var helper = new EntityHelper<Order, int>(ctx);
+        return await helper.RetrieveOneAsync(id);
     }
 }
-</syntaxhighlight>
+</pre>
 
-=== Tenant Information and Registry ===
+== Custom Resolver ==
 
-<syntaxhighlight lang="csharp">
-public interface ITenantInformation
+If you need dynamic tenant configuration (e.g., lookup from a master database), implement
+`ITenantConnectionResolver` and return a `DatabaseContextConfiguration` per tenant:
+
+<pre>
+public class DatabaseLookupTenantResolver : ITenantConnectionResolver
 {
-    string Id { get; }
-    string Name { get; }
-    string DatabaseName { get; }
-    bool IsActive { get; }
-    DateTime CreatedAt { get; }
-    Dictionary<string, object> Settings { get; }
-}
+    private readonly IDatabaseContext _systemContext;
 
-public class TenantInformation : ITenantInformation
-{
-    public string Id { get; set; } = string.Empty;
-    public string Name { get; set; } = string.Empty;
-    public string DatabaseName { get; set; } = string.Empty;
-    public bool IsActive { get; set; } = true;
-    public DateTime CreatedAt { get; set; }
-    public Dictionary<string, object> Settings { get; set; } = new();
-}
-
-public interface ITenantRegistry
-{
-    Task<ITenantInformation?> GetTenantAsync(string tenantId);
-    Task<bool> IsTenantActiveAsync(string tenantId);
-    Task<ITenantInformation> CreateTenantAsync(string tenantId, string name, Dictionary<string, object>? settings = null);
-    Task<bool> DeactivateTenantAsync(string tenantId);
-}
-
-public class DatabaseTenantRegistry : ITenantRegistry
-{
-    private readonly IDatabaseContext _systemContext;  // System/master database context
-    private readonly ILogger<DatabaseTenantRegistry> _logger;
-    
-    public DatabaseTenantRegistry(
-        IDatabaseContext systemContext,
-        ILogger<DatabaseTenantRegistry> logger)
+    public DatabaseLookupTenantResolver(IDatabaseContext systemContext)
     {
         _systemContext = systemContext;
-        _logger = logger;
     }
-    
-    public async Task<ITenantInformation?> GetTenantAsync(string tenantId)
+
+    public IDatabaseContextConfiguration GetDatabaseContextConfiguration(string tenant)
     {
-        var container = _systemContext.CreateSqlContainer(@"
-            SELECT tenant_id, name, database_name, is_active, created_at, settings_json
-            FROM system_tenants 
-            WHERE tenant_id = ");
-            
-        container.Query.Append(container.MakeParameterName("tenantId"));
-        container.AddParameterWithValue("tenantId", DbType.String, tenantId);
-        
-        await using var reader = await container.ExecuteReaderAsync();
-        
-        if (!await reader.ReadAsync())
-            return null;
-        
-        var settings = new Dictionary<string, object>();
-        var settingsJson = reader["settings_json"] as string;
-        if (!string.IsNullOrEmpty(settingsJson))
+        // Load provider/connection info from your registry database
+        // Return a DatabaseContextConfiguration for this tenant
+        return new DatabaseContextConfiguration
         {
-            settings = JsonSerializer.Deserialize<Dictionary<string, object>>(settingsJson) ?? new();
-        }
-        
-        return new TenantInformation
-        {
-            Id = reader["tenant_id"].ToString()!,
-            Name = reader["name"].ToString()!,
-            DatabaseName = reader["database_name"].ToString()!,
-            IsActive = Convert.ToBoolean(reader["is_active"]),
-            CreatedAt = Convert.ToDateTime(reader["created_at"]),
-            Settings = settings
+            ProviderName = SupportedDatabase.PostgreSql.ToString(),
+            ConnectionString = "Host=pg;Database=tenant_" + tenant + ";Username=app;Password=secret",
+            DbMode = DbMode.Best,
+            ReadWriteMode = ReadWriteMode.ReadWrite
         };
     }
-    
-    public async Task<bool> IsTenantActiveAsync(string tenantId)
-    {
-        var container = _systemContext.CreateSqlContainer(@"
-            SELECT is_active 
-            FROM system_tenants 
-            WHERE tenant_id = ");
-            
-        container.Query.Append(container.MakeParameterName("tenantId"));
-        container.AddParameterWithValue("tenantId", DbType.String, tenantId);
-        
-        var isActive = await container.ExecuteScalarAsync<bool?>();
-        return isActive ?? false;
-    }
-    
-    public async Task<ITenantInformation> CreateTenantAsync(string tenantId, string name, Dictionary<string, object>? settings = null)
-    {
-        var databaseName = GenerateDatabaseName(tenantId);
-        var settingsJson = JsonSerializer.Serialize(settings ?? new Dictionary<string, object>());
-        
-        // Create tenant record
-        var container = _systemContext.CreateSqlContainer(@"
-            INSERT INTO system_tenants (tenant_id, name, database_name, is_active, created_at, settings_json)
-            VALUES (");
-            
-        container.Query.Append(container.MakeParameterName("tenantId"));
-        container.Query.Append(", ");
-        container.Query.Append(container.MakeParameterName("name"));
-        container.Query.Append(", ");
-        container.Query.Append(container.MakeParameterName("databaseName"));
-        container.Query.Append(", ");
-        container.Query.Append(container.MakeParameterName("isActive"));
-        container.Query.Append(", ");
-        container.Query.Append(container.MakeParameterName("createdAt"));
-        container.Query.Append(", ");
-        container.Query.Append(container.MakeParameterName("settingsJson"));
-        container.Query.Append(")");
-        
-        container.AddParameterWithValue("tenantId", DbType.String, tenantId);
-        container.AddParameterWithValue("name", DbType.String, name);
-        container.AddParameterWithValue("databaseName", DbType.String, databaseName);
-        container.AddParameterWithValue("isActive", DbType.Boolean, true);
-        container.AddParameterWithValue("createdAt", DbType.DateTime, DateTime.UtcNow);
-        container.AddParameterWithValue("settingsJson", DbType.String, settingsJson);
-        
-        await container.ExecuteNonQueryAsync();
-        
-        _logger.LogInformation("Created tenant {TenantId} with database {DatabaseName}", tenantId, databaseName);
-        
-        return new TenantInformation
-        {
-            Id = tenantId,
-            Name = name,
-            DatabaseName = databaseName,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow,
-            Settings = settings ?? new Dictionary<string, object>()
-        };
-    }
-    
-    public async Task<bool> DeactivateTenantAsync(string tenantId)
-    {
-        var container = _systemContext.CreateSqlContainer(@"
-            UPDATE system_tenants 
-            SET is_active = ");
-            
-        container.Query.Append(container.MakeParameterName("isActive"));
-        container.Query.Append(" WHERE tenant_id = ");
-        container.Query.Append(container.MakeParameterName("tenantId"));
-        
-        container.AddParameterWithValue("isActive", DbType.Boolean, false);
-        container.AddParameterWithValue("tenantId", DbType.String, tenantId);
-        
-        var rowsAffected = await container.ExecuteNonQueryAsync();
-        
-        if (rowsAffected > 0)
-        {
-            _logger.LogInformation("Deactivated tenant {TenantId}", tenantId);
-        }
-        
-        return rowsAffected > 0;
-    }
-    
-    private static string GenerateDatabaseName(string tenantId)
-    {
-        // Sanitize tenant ID for use as database name
-        var sanitized = Regex.Replace(tenantId.ToLowerInvariant(), @"[^a-z0-9_]", "");
-        return $"tenant_{sanitized}";
-    }
 }
-</syntaxhighlight>
+</pre>
 
-=== Multi-Tenant DatabaseContext ===
+== Behavior Notes ==
 
-<syntaxhighlight lang="csharp">
-public class MultiTenantDatabaseContext : DatabaseContext
-{
-    private readonly ITenantConnectionResolver _tenantResolver;
-    
-    public MultiTenantDatabaseContext(
-        ITenantConnectionResolver tenantResolver,
-        DbProviderFactory factory,
-        IServiceProvider? serviceProvider = null)
-        : base(string.Empty, factory, serviceProvider) // Empty connection string initially
-    {
-        _tenantResolver = tenantResolver;
-    }
-    
-    protected override async Task<string> GetConnectionStringAsync()
-    {
-        return await _tenantResolver.ResolveConnectionStringAsync();
-    }
-    
-    public async Task<ITenantInformation> GetCurrentTenantAsync()
-    {
-        return await _tenantResolver.GetCurrentTenantAsync();
-    }
-}
-</syntaxhighlight>
-
-== Schema-Per-Tenant Implementation ==
-
-<syntaxhighlight lang="csharp">
-public class SchemaPerTenantResolver : ITenantConnectionResolver
-{
-    private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly IConfiguration _configuration;
-    private readonly ITenantRegistry _tenantRegistry;
-    
-    public async Task<string> ResolveConnectionStringAsync()
-    {
-        var tenant = await GetCurrentTenantAsync();
-        
-        // Same database, but set default schema
-        var baseConnectionString = _configuration.GetConnectionString("DefaultConnection")!;
-        var connectionBuilder = new NpgsqlConnectionStringBuilder(baseConnectionString)
-        {
-            SearchPath = $"tenant_{tenant.DatabaseName}"  // PostgreSQL schema
-        };
-        
-        return connectionBuilder.ConnectionString;
-    }
-    
-    // For SQL Server, you would modify entity helpers to prefix table names:
-    public class SchemaAwareEntityHelper<TEntity, TRowId> : EntityHelper<TEntity, TRowId> 
-        where TEntity : class, new()
-    {
-        private readonly string _tenantSchema;
-        
-        public SchemaAwareEntityHelper(
-            IDatabaseContext context, 
-            string tenantSchema,
-            IServiceProvider? serviceProvider = null)
-            : base(context, serviceProvider)
-        {
-            _tenantSchema = tenantSchema;
-        }
-        
-        public override string WrappedTableName 
-        {
-            get
-            {
-                var baseTableName = base.WrappedTableName;
-                return $"{WrapObjectName(_tenantSchema)}.{baseTableName}";
-            }
-        }
-    }
-}
-</syntaxhighlight>
-
-== Dependency Injection Setup ==
-
-<syntaxhighlight lang="csharp">
-// Program.cs or Startup.cs
-public void ConfigureServices(IServiceCollection services)
-{
-    // Register tenant resolution
-    services.AddHttpContextAccessor();
-    services.AddScoped<ITenantConnectionResolver, DatabasePerTenantResolver>();
-    services.AddScoped<ITenantRegistry, DatabaseTenantRegistry>();
-    
-    // Register system-level database context (for tenant registry)
-    services.AddScoped<IDatabaseContext>(provider =>
-    {
-        var systemConnectionString = provider.GetRequiredService<IConfiguration>()
-            .GetConnectionString("SystemDatabase");
-        return new DatabaseContext(systemConnectionString, SqlClientFactory.Instance);
-    });
-    
-    // Register multi-tenant database context
-    services.AddScoped<MultiTenantDatabaseContext>();
-    
-    // Register entity helpers that will automatically use tenant context
-    services.AddScoped<IEntityHelper<User, Guid>>(provider =>
-    {
-        var context = provider.GetRequiredService<MultiTenantDatabaseContext>();
-        return new EntityHelper<User, Guid>(context, provider);
-    });
-    
-    services.AddScoped<IEntityHelper<Order, long>>(provider =>
-    {
-        var context = provider.GetRequiredService<MultiTenantDatabaseContext>();
-        return new EntityHelper<Order, long>(context, provider);
-    });
-}
-</syntaxhighlight>
-
-== Security Considerations ==
-
-=== Tenant Isolation Validation ===
-
-<syntaxhighlight lang="csharp">
-public class TenantIsolationMiddleware
-{
-    private readonly RequestDelegate _next;
-    private readonly ILogger<TenantIsolationMiddleware> _logger;
-    
-    public TenantIsolationMiddleware(RequestDelegate next, ILogger<TenantIsolationMiddleware> logger)
-    {
-        _next = next;
-        _logger = logger;
-    }
-    
-    public async Task InvokeAsync(HttpContext context)
-    {
-        // Skip tenant validation for system endpoints
-        if (context.Request.Path.StartsWithSegments("/system") ||
-            context.Request.Path.StartsWithSegments("/health"))
-        {
-            await _next(context);
-            return;
-        }
-        
-        try
-        {
-            var tenantResolver = context.RequestServices.GetRequiredService<ITenantConnectionResolver>();
-            var tenant = await tenantResolver.GetCurrentTenantAsync();
-            
-            // Add tenant info to logging context
-            using var logScope = _logger.BeginScope("Tenant: {TenantId}", tenant.Id);
-            
-            // Validate user has access to this tenant
-            var authService = context.RequestServices.GetRequiredService<IAuthorizationService>();
-            var authResult = await authService.AuthorizeAsync(context.User, tenant, "TenantAccess");
-            
-            if (!authResult.Succeeded)
-            {
-                context.Response.StatusCode = 403;
-                await context.Response.WriteAsync("Access denied to tenant");
-                return;
-            }
-            
-            await _next(context);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            _logger.LogWarning(ex, "Unauthorized tenant access attempt from {RemoteIpAddress}", 
-                context.Connection.RemoteIpAddress);
-                
-            context.Response.StatusCode = 401;
-            await context.Response.WriteAsync("Unauthorized");
-        }
-    }
-}
-
-// Register middleware
-app.UseMiddleware<TenantIsolationMiddleware>();
-</syntaxhighlight>
-
-== Testing Multi-Tenant Code ==
-
-<syntaxhighlight lang="csharp">
-[Test]
-public async Task MultiTenantEntityHelper_IsolatesDataByTenant()
-{
-    // Create separate fake databases for each tenant
-    var tenant1Factory = new FakeDbFactory(SupportedDatabase.Sqlite);
-    var tenant2Factory = new FakeDbFactory(SupportedDatabase.Sqlite);
-    
-    var tenant1Context = new DatabaseContext("tenant1", tenant1Factory);
-    var tenant2Context = new DatabaseContext("tenant2", tenant2Factory);
-    
-    var tenant1Helper = new EntityHelper<User, Guid>(tenant1Context);
-    var tenant2Helper = new EntityHelper<User, Guid>(tenant2Context);
-    
-    // Create users in different tenant contexts
-    var tenant1User = new User { Id = Guid.NewGuid(), Email = "user1@tenant1.com" };
-    var tenant2User = new User { Id = Guid.NewGuid(), Email = "user2@tenant2.com" };
-    
-    await tenant1Helper.CreateAsync(tenant1User, tenant1Context);
-    await tenant2Helper.CreateAsync(tenant2User, tenant2Context);
-    
-    // Verify isolation - tenant1 should not see tenant2's data
-    var retrievedFromTenant1 = await tenant1Helper.RetrieveOneAsync(tenant2User.Id);
-    Assert.Null(retrievedFromTenant1);
-    
-    var retrievedFromTenant2 = await tenant2Helper.RetrieveOneAsync(tenant1User.Id);
-    Assert.Null(retrievedFromTenant2);
-    
-    // Verify each tenant sees their own data
-    var tenant1Data = await tenant1Helper.RetrieveOneAsync(tenant1User.Id);
-    Assert.NotNull(tenant1Data);
-    Assert.Equal("user1@tenant1.com", tenant1Data.Email);
-    
-    var tenant2Data = await tenant2Helper.RetrieveOneAsync(tenant2User.Id);
-    Assert.NotNull(tenant2Data);
-    Assert.Equal("user2@tenant2.com", tenant2Data.Email);
-}
-
-[Test]
-public void TenantConnectionResolver_ValidatesActiveTenant()
-{
-    var mockRegistry = new Mock<ITenantRegistry>();
-    mockRegistry.Setup(x => x.IsTenantActiveAsync("inactive-tenant"))
-        .ReturnsAsync(false);
-    
-    var resolver = new DatabasePerTenantResolver(
-        Mock.Of<IHttpContextAccessor>(), 
-        Mock.Of<IConfiguration>(),
-        Mock.Of<ILogger<DatabasePerTenantResolver>>(),
-        mockRegistry.Object);
-    
-    // Test should throw when tenant is inactive
-    Assert.ThrowsAsync<UnauthorizedAccessException>(
-        () => resolver.ResolveConnectionStringAsync());
-}
-</syntaxhighlight>
-
-== Performance Optimization ==
-
-=== Connection Pooling Strategy ===
-<syntaxhighlight lang="csharp">
-public class TenantAwareConnectionPooling
-{
-    private readonly ConcurrentDictionary<string, IDatabaseContext> _contextCache = new();
-    private readonly IServiceProvider _serviceProvider;
-    
-    public IDatabaseContext GetOrCreateContext(string tenantId)
-    {
-        return _contextCache.GetOrAdd(tenantId, _ =>
-        {
-            // Create tenant-specific context with its own connection pool
-            var connectionString = ResolveTenantConnectionString(tenantId);
-            return new DatabaseContext(connectionString, SqlClientFactory.Instance)
-            {
-                ConnectionMode = DbMode.Standard  // Use connection pooling
-            };
-        });
-    }
-}
-</syntaxhighlight>
-
-=== Tenant Database Provisioning ===
-<syntaxhighlight lang="csharp">
-public class TenantProvisioningService
-{
-    public async Task ProvisionTenantDatabaseAsync(string tenantId, string templateDatabase = "tenant_template")
-    {
-        // SQL Server database provisioning example
-        var systemContext = GetSystemContext();
-        
-        var databaseName = $"tenant_{SanitizeTenantId(tenantId)}";
-        
-        // Create database from template
-        var createDbContainer = systemContext.CreateSqlContainer($@"
-            CREATE DATABASE [{databaseName}]
-            AS COPY OF [{templateDatabase}]
-        ");
-        
-        await createDbContainer.ExecuteNonQueryAsync();
-        
-        // Run tenant-specific initialization scripts
-        await RunTenantInitializationScripts(databaseName, tenantId);
-    }
-    
-    private async Task RunTenantInitializationScripts(string databaseName, string tenantId)
-    {
-        var tenantContext = new DatabaseContext(
-            BuildConnectionString(databaseName), 
-            SqlClientFactory.Instance);
-            
-        // Insert tenant-specific configuration data
-        var configContainer = tenantContext.CreateSqlContainer(@"
-            INSERT INTO tenant_config (tenant_id, setting_key, setting_value)
-            VALUES ");
-            
-        configContainer.Query.Append(configContainer.MakeParameterName("tenantId"));
-        configContainer.Query.Append(", 'initial_setup_completed', ");
-        configContainer.Query.Append(configContainer.MakeParameterName("completed"));
-        
-        configContainer.AddParameterWithValue("tenantId", DbType.String, tenantId);
-        configContainer.AddParameterWithValue("completed", DbType.Boolean, true);
-        
-        await configContainer.ExecuteNonQueryAsync();
-    }
-}
-</syntaxhighlight>
-
-== Related Pages ==
-
-* [[Security-Practices]] — Secure multi-tenant implementations
-* [[Connection-Management-and-DbMode]] — Connection strategies for multi-tenancy
-* [[Dependency-Injection-Setup]] — Registering multi-tenant services
-* [[Testing-with-FakeDb]] — Testing tenant isolation
-* [[Audit-Handling]] — Tenant-aware audit logging
+* Tenant contexts are cached by `TenantContextRegistry`.
+* Each tenant can use a different database engine (ProviderName per tenant).
+* Use `DbMode.Best` unless you have a specific reason to override it.
+* Tenant-per-database is the only supported model.

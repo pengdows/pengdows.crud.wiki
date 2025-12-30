@@ -252,7 +252,7 @@ while (await reader.ReadAsync())
 // Program.cs or Startup.cs
 services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
 
-services.AddScoped<IDatabaseContext>(provider =>
+services.AddSingleton<IDatabaseContext>(provider =>
 {
     var connectionString = configuration.GetConnectionString("DefaultConnection");
     return new DatabaseContext(connectionString, SqlClientFactory.Instance);

@@ -17,7 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
 
 // Register database context
-builder.Services.AddScoped<IDatabaseContext>(provider =>
+builder.Services.AddSingleton<IDatabaseContext>(provider =>
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
     return new DatabaseContext(connectionString!, SqlClientFactory.Instance);
@@ -37,14 +37,14 @@ var app = builder.Build();
 builder.Services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
 
 // Primary database (SQL Server)
-builder.Services.AddScoped<IDatabaseContext>(provider =>
+builder.Services.AddSingleton<IDatabaseContext>(provider =>
 {
     var connectionString = builder.Configuration.GetConnectionString("Primary");
     return new DatabaseContext(connectionString!, SqlClientFactory.Instance);
 });
 
 // Secondary database (PostgreSQL)  
-builder.Services.AddScoped<IDatabaseContext>("PostgreSQL", provider =>
+builder.Services.AddKeyedSingleton<IDatabaseContext>("PostgreSQL", provider =>
 {
     var connectionString = builder.Configuration.GetConnectionString("Secondary");
     return new DatabaseContext(connectionString!, NpgsqlFactory.Instance);
@@ -55,7 +55,7 @@ builder.Services.AddScoped<IEntityHelper<User, long>>(provider =>
     new EntityHelper<User, long>(provider.GetRequiredService<IDatabaseContext>()));
 
 builder.Services.AddScoped<IEntityHelper<AuditLog, Guid>>(provider =>
-    new EntityHelper<AuditLog, Guid>(provider.GetService<IDatabaseContext>("PostgreSQL")!));
+    new EntityHelper<AuditLog, Guid>(provider.GetRequiredKeyedService<IDatabaseContext>("PostgreSQL")));
 </pre>
 
 === Configuration with Options Pattern ===
@@ -68,8 +68,7 @@ public class DatabaseOptions
     
     public string ConnectionString { get; set; } = string.Empty;
     public string Provider { get; set; } = "SqlServer";
-    public DbMode ConnectionMode { get; set; } = DbMode.Standard;
-    public int MaxConnections { get; set; } = 100;
+    public DbMode DbMode { get; set; } = DbMode.Best;
 }
 
 // Program.cs
@@ -78,7 +77,7 @@ builder.Services.Configure<DatabaseOptions>(
 
 builder.Services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
 
-builder.Services.AddScoped<IDatabaseContext>(provider =>
+builder.Services.AddSingleton<IDatabaseContext>(provider =>
 {
     var options = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
     
@@ -92,7 +91,7 @@ builder.Services.AddScoped<IDatabaseContext>(provider =>
         _ => throw new NotSupportedException($"Provider {options.Provider} not supported")
     };
     
-    return new DatabaseContext(options.ConnectionString, factory, connectionMode: options.ConnectionMode);
+    return new DatabaseContext(options.ConnectionString, factory, mode: options.DbMode);
 });
 
 // appsettings.json
@@ -100,8 +99,7 @@ builder.Services.AddScoped<IDatabaseContext>(provider =>
   "Database": {
     "ConnectionString": "Server=localhost;Database=MyApp;Trusted_Connection=true;",
     "Provider": "SqlServer",
-    "ConnectionMode": "KeepAlive",
-    "MaxConnections": 50
+    "DbMode": "Best"
   }
 }
 </pre>
@@ -211,15 +209,15 @@ public class TenantConnectionResolver : ITenantConnectionResolver
         return new DatabaseContextConfiguration
         {
             ConnectionString = connectionString,
-            DbProviderFactory = SqlClientFactory.Instance,
-            ConnectionMode = DbMode.Standard
+            ProviderName = SupportedDatabase.SqlServer.ToString(),
+            DbMode = DbMode.Standard
         };
     }
 }
 
 // Program.cs
-builder.Services.AddScoped<ITenantConnectionResolver, TenantConnectionResolver>();
-builder.Services.AddScoped<ITenantContextRegistry, TenantContextRegistry>();
+builder.Services.AddSingleton<ITenantConnectionResolver, TenantConnectionResolver>();
+builder.Services.AddSingleton<ITenantContextRegistry, TenantContextRegistry>();
 
 // Tenant-aware entity helpers
 builder.Services.AddScoped<IEntityHelper<User, long>>(provider =>
@@ -243,9 +241,9 @@ builder.Services.AddScoped<IEntityHelper<User, long>>(provider =>
     "Tenant_gamma": "Server=pg-server;Database=gamma;Username=app;Password=secret;"
   },
   "TenantConfigs": {
-    "acme": { "Provider": "SqlServer", "MaxConnections": 50 },
-    "beta": { "Provider": "SqlServer", "MaxConnections": 25 },
-    "gamma": { "Provider": "PostgreSQL", "MaxConnections": 100 }
+    "acme": { "Provider": "SqlServer", "DbMode": "Best" },
+    "beta": { "Provider": "SqlServer", "DbMode": "Best" },
+    "gamma": { "Provider": "PostgreSQL", "DbMode": "Best" }
   }
 }
 
@@ -260,7 +258,7 @@ public class ConfiguredTenantConnectionResolver : ITenantConnectionResolver
         var tenantConfig = _configuration.GetSection($"TenantConfigs:{tenant}");
         
         var provider = tenantConfig["Provider"] ?? "SqlServer";
-        var maxConnections = tenantConfig.GetValue<int>("MaxConnections", 50);
+        var dbMode = tenantConfig.GetValue("DbMode", "Best");
         
         var factory = provider switch
         {
@@ -272,9 +270,9 @@ public class ConfiguredTenantConnectionResolver : ITenantConnectionResolver
         return new DatabaseContextConfiguration
         {
             ConnectionString = connectionString,
-            DbProviderFactory = factory,
-            ConnectionMode = DbMode.Standard,
-            MaxConnections = maxConnections
+            ProviderName = provider,
+            DbMode = Enum.Parse<DbMode>(dbMode, ignoreCase: true),
+            ReadWriteMode = ReadWriteMode.ReadWrite
         };
     }
 }
@@ -292,7 +290,7 @@ public static class TestServices
     {
         services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
         
-        services.AddScoped<IDatabaseContext>(provider =>
+        services.AddSingleton<IDatabaseContext>(provider =>
         {
             var factory = new FakeDbFactory(SupportedDatabase.Sqlite);
             return new DatabaseContext("Data Source=:memory:", factory);
@@ -351,7 +349,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
         
         // Use real SQLite for integration tests
         services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
-        services.AddScoped<IDatabaseContext>(provider =>
+        services.AddSingleton<IDatabaseContext>(provider =>
         {
             var connectionString = "Data Source=:memory:";
             return new DatabaseContext(connectionString, SqliteFactory.Instance);
@@ -650,32 +648,32 @@ builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 // ✅ Recommended: Singletons for stateless services
 builder.Services.AddSingleton<ITypeMapRegistry, TypeMapRegistry>();
 
-// ✅ Recommended: Scoped for database contexts (connection per request)
-builder.Services.AddScoped<IDatabaseContext>(/* factory */);
+// ✅ Recommended: Singleton per connection string
+builder.Services.AddSingleton<IDatabaseContext>(/* factory */);
 
 // ✅ Recommended: Scoped for entity helpers (may hold audit context)
 builder.Services.AddScoped<IEntityHelper<User, long>, EntityHelper<User, long>>();
 
-// ❌ Avoid: Singleton database contexts (connection sharing issues)
-builder.Services.AddSingleton<IDatabaseContext>(/* factory */);  // DON'T DO THIS
+// ❌ Avoid: Scoped database contexts (breaks SingleWriter/SingleConnection, :memory: isolation)
+builder.Services.AddScoped<IDatabaseContext>(/* factory */);  // DON'T DO THIS
 </pre>
 
 === Connection Management ===
 
 <pre>
-// Configure appropriate connection mode based on usage
-builder.Services.AddScoped<IDatabaseContext>(provider =>
+// Configure appropriate DbMode based on usage
+builder.Services.AddSingleton<IDatabaseContext>(provider =>
 {
     var connectionString = provider.GetRequiredService<IConfiguration>()
         .GetConnectionString("DefaultConnection");
         
     // Standard: Good for high-concurrency web apps
     return new DatabaseContext(connectionString, SqlClientFactory.Instance, 
-        connectionMode: DbMode.Standard);
+        mode: DbMode.Standard);
     
     // KeepAlive: Better for applications with frequent database access
     // return new DatabaseContext(connectionString, SqlClientFactory.Instance, 
-    //     connectionMode: DbMode.KeepAlive);
+    //     mode: DbMode.KeepAlive);
 });
 </pre>
 

@@ -9,7 +9,7 @@ SqlContainer is responsible for:
 * Executing raw or generated SQL
 * Managing parameters in a portable way
 * Handling command lifecycle and cleanup
-* Enforcing connection mode rules (read-only, write-only)
+* Enforcing DbMode/read-write rules (read-only, write-only)
 * Safely invoking stored procedures across supported databases
 
 == Construction ==
