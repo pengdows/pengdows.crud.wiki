@@ -64,23 +64,23 @@ public class OrderHelper : EntityHelper<Order, long>
         
         container.Query.Append($@"
             SELECT 
-                o.{WrapObjectName("id")},
-                o.{WrapObjectName("order_date")},
-                o.{WrapObjectName("status")},
-                SUM(li.{WrapObjectName("quantity")} * li.{WrapObjectName("unit_price")}) as total_amount
+                {WrapObjectName("o.id")},
+                {WrapObjectName("o.order_date")},
+                {WrapObjectName("o.status")},
+                SUM({WrapObjectName("li.quantity")} * {WrapObjectName("li.unit_price")}) as total_amount
             FROM {WrappedTableName} o
-            INNER JOIN {WrapObjectName("order_line_items")} li ON o.{WrapObjectName("id")} = li.{WrapObjectName("order_id")}
-            WHERE o.{WrapObjectName("user_id")} = ");
+            INNER JOIN {WrapObjectName("order_line_items")} li ON {WrapObjectName("o.id")} = {WrapObjectName("li.order_id")}
+            WHERE {WrapObjectName("o.user_id")} = ");
             
         container.Query.Append(container.MakeParameterName("userId"));
-        container.Query.Append(" GROUP BY o.");
-        container.Query.Append(WrapObjectName("id"));
-        container.Query.Append(", o.");
-        container.Query.Append(WrapObjectName("order_date"));
-        container.Query.Append(", o.");
-        container.Query.Append(WrapObjectName("status"));
-        container.Query.Append(" ORDER BY o.");
-        container.Query.Append(WrapObjectName("order_date"));
+        container.Query.Append(" GROUP BY ");
+        container.Query.Append(WrapObjectName("o.id"));
+        container.Query.Append(", ");
+        container.Query.Append(WrapObjectName("o.order_date"));
+        container.Query.Append(", ");
+        container.Query.Append(WrapObjectName("o.status"));
+        container.Query.Append(" ORDER BY ");
+        container.Query.Append(WrapObjectName("o.order_date"));
         container.Query.Append(" DESC");
         
         container.AddParameterWithValue("userId", DbType.Guid, userId);
