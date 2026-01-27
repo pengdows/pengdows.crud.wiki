@@ -48,7 +48,7 @@ var helper = new EntityHelper<User, Guid>(context, auditValueResolver);
 * <code>Task&lt;bool&gt; CreateAsync(TEntity entity, IDatabaseContext context)</code> — executes INSERT, returns true if exactly 1 row affected
 * <code>Task&lt;int&gt; UpdateAsync(TEntity entity, IDatabaseContext? context = null)</code> — executes UPDATE, returns affected row count
 * <code>Task&lt;int&gt; UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null)</code> — executes UPDATE with optional original loading
-* <code>Task&lt;int&gt; DeleteAsync(TRowID id, IDatabaseContext? context = null)</code> — executes DELETE for single ID, returns affected row count
+* <code>Task<int&gt; DeleteAsync(TRowID id, IDatabaseContext? context = null)</code> — executes DELETE for single ID, returns affected row count
 * <code>Task&lt;int&gt; DeleteAsync(IEnumerable&lt;TRowID&gt; ids, IDatabaseContext? context = null)</code> — executes DELETE for multiple IDs, returns affected row count
 * <code>Task&lt;int&gt; UpsertAsync(TEntity entity, IDatabaseContext? context = null)</code> — executes UPSERT, returns affected row count
 * <code>Task&lt;List&lt;TEntity&gt;&gt; RetrieveAsync(IEnumerable&lt;TRowID&gt; ids, IDatabaseContext? context = null)</code> — loads multiple entities by IDs
