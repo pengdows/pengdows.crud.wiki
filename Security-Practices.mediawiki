@@ -10,7 +10,7 @@ pengdows.crud is built with security as a core principle. This page outlines the
 * Parameters are properly typed and escaped by the underlying ADO.NET provider
 * Works across all supported databases with provider-specific parameter syntax
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // ✅ Safe - automatically parameterized
 var container = helper.BuildBaseRetrieve("u");
 container.Query.Append(" WHERE u.email = ");
@@ -19,7 +19,7 @@ container.AddParameterWithValue("email", DbType.String, userInput);
 
 // ❌ Never do this - SQL injection risk
 container.Query.Append($" WHERE u.email = '{userInput}'");  // DON'T DO THIS
-</syntaxhighlight>
+</code></pre>
 
 === Type Safety ===
 * Strong typing prevents many injection attacks
@@ -41,7 +41,7 @@ container.Query.Append($" WHERE u.email = '{userInput}'");  // DON'T DO THIS
 * Never embed credentials in source code
 * Use least-privilege database accounts
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // ✅ Good - from secure configuration
 var connectionString = configuration.GetConnectionString("DefaultConnection");
 var context = new DatabaseContext(connectionString, SqlClientFactory.Instance);
@@ -49,7 +49,7 @@ var context = new DatabaseContext(connectionString, SqlClientFactory.Instance);
 // ✅ Better - with integrated auth
 var connectionString = "Server=myserver;Database=mydb;Integrated Security=true;";
 var context = new DatabaseContext(connectionString, SqlClientFactory.Instance);
-</syntaxhighlight>
+</code></pre>
 
 === Audit Trail Security ===
 * All audit fields (CreatedBy, LastUpdatedBy) are populated server-side
@@ -57,7 +57,7 @@ var context = new DatabaseContext(connectionString, SqlClientFactory.Instance);
 * Timestamps are always UTC server time, not client time
 * Audit resolver implementation should validate user identity
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class SecureAuditResolver : IAuditValueResolver
 {
     private readonly IHttpContextAccessor _httpContext;
@@ -75,7 +75,7 @@ public class SecureAuditResolver : IAuditValueResolver
         };
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 === Input Validation ===
 * Validate all user inputs before passing to EntityHelper
@@ -83,7 +83,7 @@ public class SecureAuditResolver : IAuditValueResolver
 * Implement business rule validation in your domain layer
 * pengdows.crud handles SQL injection prevention, not business logic validation
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class User
 {
     [Id, Column("id", DbType.Guid)]
@@ -119,7 +119,7 @@ public async Task<User> CreateUserAsync(CreateUserRequest request)
     await _userHelper.CreateAsync(user);
     return user;
 }
-</syntaxhighlight>
+</code></pre>
 
 == Database Security ==
 
@@ -132,16 +132,16 @@ public async Task<User> CreateUserAsync(CreateUserRequest request)
 === Row-Level Security ===
 pengdows.crud works well with database-native security features:
 
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- SQL Server Row-Level Security example
 CREATE SECURITY POLICY UserPolicy
 ADD FILTER PREDICATE SCHEMA_NAME.fn_securitypredicate(UserId) ON dbo.Orders;
-</syntaxhighlight>
+</code></pre>
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // pengdows.crud queries respect RLS automatically
 var orders = await orderHelper.RetrieveAsync(orderIds);  // Only returns user's orders
-</syntaxhighlight>
+</code></pre>
 
 === Encryption ===
 * Use encrypted connections (SSL/TLS) to database
@@ -155,7 +155,7 @@ var orders = await orderHelper.RetrieveAsync(orderIds);  // Only returns user's 
 * Validate tenant access in your ITenantConnectionResolver
 * Never trust client-provided tenant identifiers
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class SecureTenantResolver : ITenantConnectionResolver
 {
     private readonly IHttpContextAccessor _httpContext;
@@ -185,7 +185,7 @@ public class SecureTenantResolver : ITenantConnectionResolver
             ?? throw new SecurityException("Tenant not specified");
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Logging and Monitoring ==
 
@@ -195,7 +195,7 @@ public class SecureTenantResolver : ITenantConnectionResolver
 * Log unusual query patterns
 * Monitor for injection attempt patterns
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class SecurityAuditResolver : IAuditValueResolver
 {
     private readonly ILogger<SecurityAuditResolver> _logger;
@@ -212,7 +212,7 @@ public class SecurityAuditResolver : IAuditValueResolver
         return new AuditValues { UserId = userId, Timestamp = DateTime.UtcNow };
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 === Query Monitoring ===
 * Monitor for unusual query patterns
@@ -223,7 +223,7 @@ public class SecurityAuditResolver : IAuditValueResolver
 == Testing Security ==
 
 === Security Test Scenarios ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 [Test]
 public async Task Should_PreventSqlInjection()
 {
@@ -252,7 +252,7 @@ public async Task Should_ValidateAuditContext()
     await Assert.ThrowsAsync<UnauthorizedAccessException>(
         () => _userHelper.CreateAsync(user));
 }
-</syntaxhighlight>
+</code></pre>
 
 == Security Checklist ==
 

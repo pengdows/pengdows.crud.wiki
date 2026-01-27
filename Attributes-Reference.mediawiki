@@ -402,7 +402,7 @@ public class UserProfile
 
 == Related Pages ==
 
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]] — Using attributes with EntityHelper
+* [[EntityHelper|EntityHelper]] — Using attributes with EntityHelper
 * [[Type Coercion]] — How types are converted between .NET and database
 * [[Audit Handling]] — Configuring automatic audit field population
 * [[Quick Start Guide]] — Basic attribute usage examples

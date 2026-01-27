@@ -104,4 +104,4 @@ If you’re using an uncommon database and want to try it, start by:
 * [[Connection Management and DbMode|DbMode Documentation]]
 * [[Audit-Handling]]
 * [[SqlContainer]]
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]]
+* [[EntityHelper|EntityHelper]]

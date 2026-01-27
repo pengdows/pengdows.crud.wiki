@@ -497,7 +497,7 @@ Use real databases for:
 == Related Pages ==
 
 * [[Quick Start Guide]] — Basic testing setup
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]] — Core functionality being tested
+* [[EntityHelper|EntityHelper]] — Core functionality being tested
 * [[Connection Management and DbMode]] — Testing DbMode behavior
 * [[Transactions]] — Testing transactional behavior
 * [[Supported Databases]] — Real database provider information

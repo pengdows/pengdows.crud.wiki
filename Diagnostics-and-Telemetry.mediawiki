@@ -7,7 +7,7 @@ pengdows.crud provides comprehensive diagnostic capabilities and telemetry integ
 === SQL Query Logging ===
 pengdows.crud integrates with .NET's built-in logging infrastructure to provide detailed SQL query information.
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // Enable SQL logging in appsettings.json
 {
   "Logging": {
@@ -17,7 +17,7 @@ pengdows.crud integrates with .NET's built-in logging infrastructure to provide 
     }
   }
 }
-</syntaxhighlight>
+</code></pre>
 
 '''Log Levels:'''
 * '''Trace''' - All SQL statements with parameters and execution times
@@ -29,7 +29,7 @@ pengdows.crud integrates with .NET's built-in logging infrastructure to provide 
 === Performance Metrics ===
 Track key performance indicators automatically:
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public static class DiagnosticsSqlContainerFactory
 {
     public static ISqlContainer Create(DatabaseContext context, IMetrics metrics, ILogger logger, string? query = null)
@@ -82,14 +82,14 @@ public class DiagnosticsSqlContainer : ISqlContainer
         }
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == OpenTelemetry Integration ==
 
 === Distributed Tracing ===
 Configure pengdows.crud for distributed tracing across microservices:
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // Program.cs or Startup.cs
 services.AddOpenTelemetry()
     .WithTracing(builder => builder
@@ -107,10 +107,10 @@ public static class PengdowsActivitySource
 {
     public static readonly ActivitySource Instance = new("pengdows.crud");
 }
-</syntaxhighlight>
+</code></pre>
 
 === Metrics Collection ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 services.AddOpenTelemetry()
     .WithMetrics(builder => builder
         .AddAspNetCoreInstrumentation()
@@ -142,12 +142,12 @@ public class EntityHelperMetrics<TEntity, TRowId>
             new KeyValuePair<string, object?>("operation", operation));
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Health Checks ==
 
 === Database Connectivity ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class PengdowsCrudHealthCheck : IHealthCheck
 {
     private readonly IDatabaseContext _context;
@@ -175,10 +175,10 @@ public class PengdowsCrudHealthCheck : IHealthCheck
 // Registration
 services.AddHealthChecks()
     .AddCheck<PengdowsCrudHealthCheck>("pengdows_crud_database");
-</syntaxhighlight>
+</code></pre>
 
 === Connection Pool Health ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class ConnectionPoolHealthCheck : IHealthCheck
 {
     private readonly IDatabaseContext _context;
@@ -203,12 +203,12 @@ public class ConnectionPoolHealthCheck : IHealthCheck
             : HealthCheckResult.Healthy("Connection pool healthy", data);
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Performance Monitoring ==
 
 === Query Performance Analysis ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class QueryPerformanceAnalyzer
 {
     private readonly ILogger<QueryPerformanceAnalyzer> _logger;
@@ -293,12 +293,12 @@ public class InstrumentedEntityHelper<TEntity, TRowId> : EntityHelper<TEntity, T
             });
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Error Handling and Alerting ==
 
 === Custom Exception Telemetry ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class PengdowsCrudExceptionMiddleware
 {
     private readonly RequestDelegate _next;
@@ -333,10 +333,10 @@ public class PengdowsCrudExceptionMiddleware
         }
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 === Database-Specific Monitoring ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // SQL Server specific metrics
 public class SqlServerDiagnostics
 {
@@ -374,7 +374,7 @@ public class SqlServerPerformanceCounterCheck : IHealthCheck
         return HealthCheckResult.Healthy("SQL Server performance healthy", data);
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Production Monitoring Setup ==
 
@@ -400,7 +400,7 @@ Key metrics to monitor in production:
 * Upsert vs Insert/Update ratios
 
 === Alerting Thresholds ===
-<syntaxhighlight lang="yaml">
+<pre><code class="language-yaml">
 # Prometheus alerting rules
 groups:
   - name: pengdows-crud
@@ -428,12 +428,12 @@ groups:
           severity: warning
         annotations:
           summary: "High connection pool utilization"
-</syntaxhighlight>
+</code></pre>
 
 == Debugging Tools ==
 
 === SQL Query Inspection ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // Enable detailed SQL logging for debugging
 public class DebuggingSqlContainer : ISqlContainer
 {
@@ -454,10 +454,10 @@ public class DebuggingSqlContainer : ISqlContainer
         return await _inner.ExecuteNonQueryAsync(commandType);
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 === Connection State Inspector ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public static class DiagnosticExtensions
 {
     public static void LogConnectionState(this IDatabaseContext context, ILogger logger)
@@ -473,7 +473,7 @@ public static class DiagnosticExtensions
             context.Product);
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Related Pages ==
 

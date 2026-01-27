@@ -71,7 +71,7 @@ SQL Server uniquely allows separation of Primary Key from Clustered Index:
 * '''Cluster on your dominant query pattern''' - often time-based columns
 
 '''Example - Business Key as Clustered PK (typical user table):'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE dbo.Users(
   Id UNIQUEIDENTIFIER NOT NULL DEFAULT NEWSEQUENTIALID(),     -- Time-ordered surrogate
   Username NVARCHAR(50) NOT NULL,                             -- Business identity
@@ -82,10 +82,10 @@ CREATE TABLE dbo.Users(
   CONSTRAINT UQ_Users_Id UNIQUE (Id),                         -- Surrogate for FKs
   CONSTRAINT UQ_Users_Email UNIQUE (Email)                    -- Email uniqueness
 );
-</syntaxhighlight>
+</code></pre>
 
 '''Example - Separating PK from Clustering (for log/time-series tables):'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE dbo.AuditLogs(
   Id UNIQUEIDENTIFIER NOT NULL DEFAULT NEWSEQUENTIALID(),     -- Time-ordered surrogate
   EventType NVARCHAR(50) NOT NULL,                            -- Business categorization
@@ -98,18 +98,18 @@ CREATE TABLE dbo.AuditLogs(
 
 -- Cluster on time for range queries (append-heavy, time-based access)
 CREATE CLUSTERED INDEX CX_AuditLogs_OccurredUtc ON dbo.AuditLogs(OccurredUtc);
-</syntaxhighlight>
+</code></pre>
 
 === Avoid Random Clustering ===
 
 '''❌ Performance Anti-Pattern:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- Random UUIDs cause page splits and fragmentation
 CREATE TABLE users (id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID());
-</syntaxhighlight>
+</code></pre>
 
 '''✅ Better Approaches:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- Option 1: SQL Server's time-ordered GUIDs
 CREATE TABLE users (id UNIQUEIDENTIFIER DEFAULT NEWSEQUENTIALID());
 
@@ -130,10 +130,10 @@ CREATE TABLE users (
   UNIQUE (id)
 );
 CREATE CLUSTERED INDEX CX_users_time ON users(created_utc);
-</syntaxhighlight>
+</code></pre>
 
 '''With pengdows.crud UUIDv7:'''
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // Entity with UUIDv7 surrogate key
 public class User 
 {
@@ -146,7 +146,7 @@ public class User
     [Column("created_utc")]
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 }
-</syntaxhighlight>
+</code></pre>
 
 === Session Settings Applied ===
 
@@ -171,4 +171,4 @@ These ensure compatibility with:
 * [[Connection-Management-and-DbMode|DbMode Documentation]]
 * [[Transactions]]
 * [[SqlContainer]]
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]]
+* [[EntityHelper|EntityHelper]]

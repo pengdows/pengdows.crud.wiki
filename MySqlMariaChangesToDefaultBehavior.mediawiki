@@ -148,19 +148,19 @@ Unlike SQL Server, MySQL/MariaDB (InnoDB) '''cannot separate Primary Key from Cl
 === Optimal Primary Key Strategies ===
 
 '''❌ Performance Anti-Pattern:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- Random UUIDs as PK cause random clustering + large secondary indexes
 CREATE TABLE users (
   id CHAR(36) PRIMARY KEY DEFAULT (UUID()),  -- 36 bytes in every secondary index!
   username VARCHAR(50) UNIQUE,
   email VARCHAR(255) UNIQUE
 );
-</syntaxhighlight>
+</code></pre>
 
 '''✅ Better Approaches:'''
 
 '''Option 1: Time-ordered composite PK with pengdows.crud UUIDv7'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE users (
   id BINARY(16) NOT NULL,                    -- UUIDv7 from Uuid7Optimized (16 bytes)
   username VARCHAR(50) NOT NULL,
@@ -170,10 +170,10 @@ CREATE TABLE users (
   UNIQUE KEY uq_users_id (id),               -- Stable FK target
   UNIQUE KEY uq_users_username (username)    -- Business lookup
 );
-</syntaxhighlight>
+</code></pre>
 
 '''Entity class:'''
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class User 
 {
     [Id, Column("id")]
@@ -185,10 +185,10 @@ public class User
     [Column("created_utc")]
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 }
-</syntaxhighlight>
+</code></pre>
 
 '''Option 2: Business key as PK (when stable)'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE products (
   sku VARCHAR(20) NOT NULL,                  -- Stable business identifier
   id BINARY(16) NOT NULL,                    -- Surrogate for FKs
@@ -199,7 +199,7 @@ CREATE TABLE products (
   UNIQUE KEY uq_products_id (id),            -- FK target
   KEY ix_products_created (created_utc)      -- Time queries
 );
-</syntaxhighlight>
+</code></pre>
 
 === UUID Storage Optimization ===
 
@@ -228,4 +228,4 @@ Since secondary indexes store the full PK:
 * [[Connection Management and DbMode|DbMode Documentation]] - Connection strategies
 * [[Upsert-Strategies]] - Different upsert approaches across databases
 * [[SqlContainer]] - SQL building and execution
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]] - CRUD operations
+* [[EntityHelper|EntityHelper]] - CRUD operations

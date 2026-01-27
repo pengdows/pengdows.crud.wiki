@@ -6,13 +6,13 @@
 
 Most developers make this expensive mistake:
 
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE users (
   id INT IDENTITY(1,1) PRIMARY KEY,   -- ❌ Conflates system ID with business identity
   username VARCHAR(50) UNIQUE,        -- ✅ The actual business identifier  
   email VARCHAR(255) UNIQUE
 );
-</syntaxhighlight>
+</code></pre>
 
 '''Problem:''' You're treating a system convenience (auto-increment ID) as business identity, paying for it in reads, writes, and index performance.
 
@@ -50,7 +50,7 @@ A '''primary key''' is the candidate key you choose to represent the record's co
 
 '''In pengdows.crud:''' Marked with <code>[PrimaryKey]</code> attribute. May span multiple columns. Used by <code>BuildWhereByPrimaryKey()</code> and <code>RetrieveByPrimaryKey()</code>.
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class User {
     [Id, Column("id")]
     public Guid Id { get; set; }                 // Surrogate key for FKs
@@ -61,7 +61,7 @@ public class User {
     [Column("email")]
     public string Email { get; set; }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Surrogate Keys (Pseudo Keys): System Identity ==
 
@@ -96,20 +96,20 @@ A '''surrogate key''' is a synthetic identifier that exists purely for system pu
 
 === ❌ Worst Practice: Random UUID as Clustered Index ===
 
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- SQL Server: causes page splits, fragmentation, write amplification
 CREATE TABLE users (id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID());
 
 -- MySQL/InnoDB: random clustering + large secondary indexes
 CREATE TABLE users (id CHAR(36) PRIMARY KEY DEFAULT (UUID()));
-</syntaxhighlight>
+</code></pre>
 
 '''Why it's slow:''' Random inserts into clustered structure cause page splits, fragmentation, and poor cache locality.
 
 === ✅ Better Approach: Separate Concerns ===
 
 '''SQL Server:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE dbo.Users(
   Id UNIQUEIDENTIFIER DEFAULT NEWSEQUENTIALID(),     -- Time-ordered surrogate
   Username NVARCHAR(50) NOT NULL,                     -- Business identity
@@ -119,10 +119,10 @@ CREATE TABLE dbo.Users(
   CONSTRAINT UQ_Users_Id UNIQUE (Id)                        -- Surrogate for FKs
 );
 CREATE CLUSTERED INDEX CX_Users_CreatedUtc ON dbo.Users(CreatedUtc);  -- Cluster on query pattern
-</syntaxhighlight>
+</code></pre>
 
 '''MySQL/InnoDB:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE users (
   id BINARY(16) NOT NULL,                               -- UUIDv7 in binary
   username VARCHAR(50) NOT NULL,
@@ -132,7 +132,7 @@ CREATE TABLE users (
   UNIQUE KEY uq_users_id (id),                          -- Stable FK target
   UNIQUE KEY uq_users_username (username)               -- Business lookup
 );
-</syntaxhighlight>
+</code></pre>
 
 == Best Practices ==
 
@@ -148,38 +148,38 @@ CREATE TABLE users (
 === Query Performance Impact ===
 
 '''Before (anti-pattern):'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- Requires extra JOIN step through surrogate key
 SELECT o.* FROM orders o
 JOIN users u ON u.id = o.user_id        -- Indirect lookup
 WHERE u.username = 'john_doe'
   AND o.order_date >= '2024-01-01';
-</syntaxhighlight>
+</code></pre>
 
 '''After (optimized):'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- Direct business key lookup, aligned clustering
 SELECT o.* FROM orders o  
 JOIN users u ON u.username = o.username  -- Direct business key join
 WHERE u.username = 'john_doe'           -- Index-aligned lookup
   AND o.order_date >= '2024-01-01';    -- Clustered time scan
-</syntaxhighlight>
+</code></pre>
 
 '''Result:''' Fewer page reads, better cache locality, lower p95/p99 latency.
 
 == UUID Storage Optimization ==
 
 === ❌ Wrong Way (36 bytes): ===
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 id CHAR(36)  -- '550e8400-e29b-41d4-a716-446655440000'
-</syntaxhighlight>
+</code></pre>
 
 === ✅ Right Way (16 bytes): ===
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 id BINARY(16)        -- MySQL
 id uuid              -- PostgreSQL  
 id UNIQUEIDENTIFIER  -- SQL Server
-</syntaxhighlight>
+</code></pre>
 
 '''Use UUIDv7 for time-locality:''' Timestamp prefix ensures better clustering than random UUIDv4.
 
@@ -187,7 +187,7 @@ id UNIQUEIDENTIFIER  -- SQL Server
 
 pengdows.crud includes <code>Uuid7Optimized</code> - a high-performance, RFC 9562-compliant UUIDv7 generator:
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 using pengdows.crud;
 
 // Generate time-ordered UUIDs for optimal clustering
@@ -202,7 +202,7 @@ if (Uuid7Optimized.TryNewUuid7(out var uuid))
 // Direct byte generation (avoids Guid allocation)
 Span<byte> buffer = stackalloc byte[16];
 Uuid7Optimized.NewUuid7Bytes(buffer);
-</syntaxhighlight>
+</code></pre>
 
 '''Features:'''
 * '''Thread-safe''' with per-thread counters (no lock contention)
@@ -219,25 +219,25 @@ Uuid7Optimized.NewUuid7Bytes(buffer);
 == Migration Strategy ==
 
 === Step 1: Add Business Key Constraints ===
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 ALTER TABLE users ADD CONSTRAINT uq_users_username UNIQUE (username);
 ALTER TABLE users ADD CONSTRAINT uq_users_id UNIQUE (id);
-</syntaxhighlight>
+</code></pre>
 
 === Step 2: Update Application Code ===
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // Support both access patterns
 var user1 = await helper.RetrieveOneAsync("john_doe");           // Business key
 var user2 = await helper.RetrieveOneAsync(userId);               // Surrogate key
-</syntaxhighlight>
+</code></pre>
 
 === Step 3: Rebuild Indexes (Engine-Specific) ===
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- SQL Server: Make PK non-clustered, cluster on access pattern
 ALTER TABLE users DROP CONSTRAINT PK_users;
 ALTER TABLE users ADD CONSTRAINT PK_users PRIMARY KEY NONCLUSTERED (username);
 CREATE CLUSTERED INDEX CX_users_created_utc ON users(created_utc);
-</syntaxhighlight>
+</code></pre>
 
 == When to Break the Rules ==
 
@@ -257,7 +257,7 @@ pengdows.crud enforces this philosophy through its attribute system:
 
 === Flexible CRUD Operations ===
 
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 // By business primary key - optimal for most queries
 var user1 = await helper.RetrieveOneAsync("john_doe");
 await helper.DeleteAsync("john_doe");
@@ -271,7 +271,7 @@ await helper.UpsertAsync(new User {
     Username = "john_doe", 
     Email = "john@example.com" 
 });
-</syntaxhighlight>
+</code></pre>
 
 === Benefits of This Approach ===
 
@@ -301,7 +301,7 @@ await helper.UpsertAsync(new User {
 
 == Related Pages ==
 
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]] - CRUD operations by business key or surrogate ID
+* [[EntityHelper|EntityHelper]] - CRUD operations by business key or surrogate ID
 * [[SqlContainer]] - Container and dependency injection patterns
 * [[Connection Management and DbMode]] - Database engine-specific optimizations
 * [[Supported Databases]] - Engine-specific clustering behaviors

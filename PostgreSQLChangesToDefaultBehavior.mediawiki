@@ -97,7 +97,7 @@ PostgreSQL uses a unique '''heap-based storage''' model that differs significant
 Since PostgreSQL doesn't maintain clustering, focus on indexes aligned to query patterns:
 
 '''Example - Business key as PK with supporting indexes:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 CREATE TABLE users(
   id uuid NOT NULL,                      -- Surrogate for FKs (UUIDv7 recommended)
   username text NOT NULL,                -- Business identity  
@@ -114,20 +114,20 @@ CREATE INDEX ix_users_created_utc ON users (created_utc);
 
 -- For massive time-series tables, use BRIN
 CREATE INDEX ix_users_created_utc_brin ON users USING brin (created_utc);
-</syntaxhighlight>
+</code></pre>
 
 === BRIN Indexes for Time-Series Data ===
 
 '''BRIN (Block Range INdexes)''' are perfect for large, time-ordered datasets:
 
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- For append-heavy tables with time locality
 CREATE INDEX ix_events_occurred_brin ON audit_events USING brin (occurred_utc);
 
 -- Much smaller than B-tree indexes on large tables
 CREATE INDEX ix_events_occurred_btree ON audit_events (occurred_utc);  -- Large
 CREATE INDEX ix_events_occurred_brin ON audit_events USING brin (occurred_utc);  -- Small
-</syntaxhighlight>
+</code></pre>
 
 '''When to use BRIN:'''
 * Large tables (>1GB)
@@ -138,14 +138,14 @@ CREATE INDEX ix_events_occurred_brin ON audit_events USING brin (occurred_utc); 
 === UUID Storage and Performance ===
 
 '''Native UUID type with pengdows.crud UUIDv7:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- PostgreSQL native UUID type (16 bytes)
 id uuid NOT NULL DEFAULT gen_random_uuid()   -- PostgreSQL 13+ (random UUIDv4)
 id uuid NOT NULL                             -- Application-generated UUIDv7 (recommended)
-</syntaxhighlight>
+</code></pre>
 
 '''Entity with UUIDv7:'''
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 public class User 
 {
     [Id, Column("id")]
@@ -157,7 +157,7 @@ public class User
     [Column("created_utc")]
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 }
-</syntaxhighlight>
+</code></pre>
 
 '''Benefits of UUIDv7 over UUIDv4:'''
 * Better B-tree index locality (less random page access)
@@ -168,7 +168,7 @@ public class User
 === One-Time Clustering (Optional) ===
 
 '''CLUSTER can provide one-time physical ordering:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- One-time reorder of table data (not maintained)
 CLUSTER users USING ix_users_created_utc;
 
@@ -176,20 +176,20 @@ CLUSTER users USING ix_users_created_utc;
 SELECT schemaname, tablename, n_tup_ins, n_tup_upd, n_tup_del 
 FROM pg_stat_user_tables 
 WHERE tablename = 'users';
-</syntaxhighlight>
+</code></pre>
 
 '''Note:''' CLUSTER is expensive and results drift over time. Only use for tables that are mostly read-only after initial load.
 
 === Avoiding Common PostgreSQL Pitfalls ===
 
 '''❌ Don't assume clustering behavior:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- This doesn't provide clustering like SQL Server
 CREATE TABLE users (id SERIAL PRIMARY KEY, ...);
-</syntaxhighlight>
+</code></pre>
 
 '''✅ Design for heap + indexes:'''
-<syntaxhighlight lang="sql">
+<pre><code class="language-sql">
 -- Design for query patterns, not clustering assumptions
 CREATE TABLE users (
   username text PRIMARY KEY,              -- Business key access
@@ -197,7 +197,7 @@ CREATE TABLE users (
   created_utc timestamptz DEFAULT now()
 );
 CREATE INDEX ix_users_created ON users(created_utc);  -- Time queries
-</syntaxhighlight>
+</code></pre>
 
 == SQL Standard Compliance ==
 

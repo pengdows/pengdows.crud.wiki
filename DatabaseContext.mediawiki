@@ -67,4 +67,4 @@ Connections are managed according to the configured <code>DbMode</code>:
 * [[Transactions]]
 * [[DbMode Documentation]]
 * [[SqlContainer]]
-* [[EntityHelper|EntityHelper<TEntity, TRowID>]]
+* [[EntityHelper|EntityHelper]]

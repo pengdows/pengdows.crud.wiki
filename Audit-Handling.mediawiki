@@ -7,16 +7,16 @@ The '''pengdows.crud''' library can automatically populate audit columns such as
 
 == IAuditValueResolver ==
 The interface exposes a single method:
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 IAuditValues Resolve();
-</syntaxhighlight>
+</code></pre>
 The returned <code>IAuditValues</code> contains the user identifier and the
 current UTC timestamp.
 
 == Example: StringAuditContextProvider ==
 Below is the testbed implementation. It provides a fixed user name for
 demonstration purposes.
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 using pengdows.crud;
 
 namespace testbed;
@@ -38,19 +38,19 @@ public class StringAuditContextProvider
         return x;
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 == Registering the Provider ==
 Register your resolver with the dependency injection container and pass it to
 <code>EntityHelper</code> when creating instances. In the testbed project this is
 achieved with:
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 builder.Services.AddScoped<IAuditValueResolver, StringAuditContextProvider>();
-</syntaxhighlight>
+</code></pre>
 
 == Example: OIDC/OAuth Web App ==
 For a real application you typically want the user identifier from the HTTP context after authentication has occurred. The resolver can obtain it from the current claims principal when using OpenID Connect or OAuth.
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using pengdows.crud;
@@ -71,14 +71,14 @@ public class OidcAuditContextProvider : IAuditValueResolver
         return new AuditValues { UserId = id };
     }
 }
-</syntaxhighlight>
+</code></pre>
 
 And register it alongside the authentication configuration:
-<syntaxhighlight lang="csharp">
+<pre><code class="language-csharp">
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditValueResolver, OidcAuditContextProvider>();
 builder.Services.AddAuthentication().AddOpenIdConnect(...); // or AddJwtBearer
-</syntaxhighlight>
+</code></pre>
 
 == Writing Custom Resolvers ==
 Implementations can obtain audit information from any source&mdash;HTTP context,

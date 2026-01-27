@@ -124,7 +124,7 @@ Type coercion failures are logged and can throw exceptions:
 
 == Related Pages ==
 
-* [[EntityHelper|EntityHelper<TEntity, TRowID>]]
+* [[EntityHelper|EntityHelper]]
 * [[Audit Handling]]
 * [[Supported Databases]]
 * [[SqlContainer]]

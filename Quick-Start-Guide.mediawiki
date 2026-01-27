@@ -302,7 +302,7 @@ Use `MakeParameterName()` to ensure parameter names match your database provider
 
 == Related Pages ==
 
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]] — Core CRUD operations
+* [[EntityHelper|EntityHelper]] — Core CRUD operations
 * [[SqlContainer]] — Direct SQL execution
 * [[DatabaseContext]] — Connection management
 * [[Attributes Reference]] — Complete attribute documentation

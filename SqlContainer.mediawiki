@@ -148,7 +148,7 @@ await using var reader = await sc.ExecuteReaderAsync();
 
 == Related Pages ==
 
-* [[EntityHelper|EntityHelper&lt;TEntity, TRowID&gt;]]
+* [[EntityHelper|EntityHelper]]
 * [[Connection-Management-and-DbMode|DbMode Documentation]]
 * [[Supported Databases]]
 * [[TransactionContext]]
