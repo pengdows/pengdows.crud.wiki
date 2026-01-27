@@ -75,7 +75,7 @@ A '''surrogate key''' is a synthetic identifier that exists purely for system pu
 
 '''In pengdows.crud:'''
 * Marked with <code>[Id]</code> attribute
-* Used by <code>EntityHelper&lt;T, TID&gt;</code> for default CRUD operations
+* Used by <code>EntityHelper<T, TID></code> for default CRUD operations
 * Only one <code>[Id]</code> property allowed per class
 
 == Database Engine Differences ==

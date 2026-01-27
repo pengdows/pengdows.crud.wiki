@@ -50,10 +50,10 @@ sc.Query.Append(sc.MakeParameterName(param));
 
 === Execution Methods ===
 
-* <code>Task&lt;ITrackedReader&gt; ExecuteReaderAsync(CommandType commandType = CommandType.Text)</code> — runs the query and returns an ITrackedReader (extends IDataReader)
-* <code>Task&lt;int&gt; ExecuteNonQueryAsync(CommandType commandType = CommandType.Text)</code> — returns affected row count
-* <code>Task&lt;T?&gt; ExecuteScalarAsync&lt;T&gt;(CommandType commandType = CommandType.Text)</code> — returns a single coerced value of type T
-* <code>Task&lt;T?&gt; ExecuteScalarWriteAsync&lt;T&gt;(CommandType commandType = CommandType.Text)</code> — executes scalar query on write connection (for INSERT ... RETURNING, OUTPUT clauses)
+* <code>Task<ITrackedReader> ExecuteReaderAsync(CommandType commandType = CommandType.Text)</code> — runs the query and returns an ITrackedReader (extends IDataReader)
+* <code>Task<int> ExecuteNonQueryAsync(CommandType commandType = CommandType.Text)</code> — returns affected row count
+* <code>Task<T?> ExecuteScalarAsync<T>(CommandType commandType = CommandType.Text)</code> — returns a single coerced value of type T
+* <code>Task<T?> ExecuteScalarWriteAsync<T>(CommandType commandType = CommandType.Text)</code> — executes scalar query on write connection (for INSERT ... RETURNING, OUTPUT clauses)
 
 === Command Preparation ===
 All commands are prepared with proper:
