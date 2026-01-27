@@ -115,6 +115,6 @@ catch
 
 == Related Pages ==
 * [[Connection-Management-and-DbMode|DbMode Documentation]]
-* [[EntityHelper|EntityHelper<T, TID>]]
+* [[EntityHelper|EntityHelper]]
 * [[SqlContainer]]
 * [[Supported Databases]]
