@@ -1,0 +1,129 @@
+= Testing with FakeDb =
+
+The `pengdows.crud.fakeDb` package provides a complete, high-performance fake ADO.NET provider designed for unit testing pengdows.crud 2.0 applications without requiring a real database.
+
+== Core Capabilities ==
+
+* **Database Emulation:** Pretend to be any supported database (SQL Server, Postgres, Oracle, etc.) to test dialect-specific SQL generation.
+* **Result Simulation:** Pre-configure results for `ExecuteScalar`, `ExecuteReader`, and `ExecuteNonQuery`.
+* **Failure Injection:** Simulate connection timeouts, transaction failures, and broken connections to test your application's resilience.
+* **Data Persistence:** Optionally persist data changes across multiple connections from the same factory.
+* **Modern .NET Support:** Includes `FakeDbDataSource` for testing applications that use the new `DbDataSource` patterns.
+
+== Installation ==
+
+<source lang="bash">
+dotnet add package pengdows.crud.fakeDb
+</source>
+
+== Basic Usage: Emulating a Database ==
+
+To test a `TableGateway`, provide a `fakeDbFactory` configured for your target database.
+
+<source lang="csharp">
+[Test]
+public async Task TestTableGateway_WithPostgresEmulation()
+{
+    // 1. Create a factory that pretends to be PostgreSQL
+    var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+    
+    // 2. Setup the DatabaseContext with the fake factory
+    var context = new DatabaseContext("Host=fake;Database=test", factory);
+    
+    // 3. Use TableGateway normally
+    var gateway = new TableGateway<User, long>(context, auditResolver);
+    
+    var user = new User { Username = "tester" };
+    bool created = await gateway.CreateAsync(user);
+    
+    Assert.IsTrue(created);
+}
+</source>
+
+== Advanced Configuration ==
+
+=== 1. Simulating Query Results ===
+You can queue up results that the fake provider will return when a specific command is executed.
+
+<source lang="csharp">
+var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+
+// Simulate a COUNT(*) result
+factory.AddQueryResult("SELECT COUNT(*) FROM Users", 42);
+
+// Simulate a multi-row reader result
+factory.EnqueueReaderResult(new[] {
+    new Dictionary<string, object> { ["id"] = 1, ["name"] = "Alice" },
+    new Dictionary<string, object> { ["id"] = 2, ["name"] = "Bob" }
+});
+</source>
+
+=== 2. Connection Failure Injection ===
+Test your error handling by creating a factory that produces failing connections.
+
+<source lang="csharp">
+// Create a factory where every connection fails on Open()
+var factory = fakeDbFactory.CreateFailingFactory(
+    SupportedDatabase.PostgreSql, 
+    ConnectionFailureMode.FailOnOpen,
+    new TimeoutException("Connection timed out")
+);
+
+var context = new DatabaseContext("test", factory);
+// This will throw the configured TimeoutException
+await context.BeginTransactionAsync();
+</source>
+
+=== 3. Testing DbDataSource ===
+If your 2.0 application uses `DbDataSource`, you can use `FakeDbDataSource`.
+
+<source lang="csharp">
+var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+var dataSource = new FakeDbDataSource(factory, "Host=fake");
+
+// Pass the fake data source to your context
+var context = new DatabaseContext(dataSource);
+</source>
+
+== Key 2.0 Test Scenarios ==
+
+=== Testing Isolation Profiles ===
+Since 2.0 uses `IsolationProfile`, you can verify that your code requests the correct intent-based isolation even when using a fake provider.
+
+<source lang="csharp">
+[Test]
+public async Task TestTransaction_RequestsStrictConsistency()
+{
+    var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+    var context = new DatabaseContext("test", factory);
+
+    await using var tx = await context.BeginTransactionAsync(IsolationProfile.StrictConsistency);
+    
+    // The fake transaction tracks the requested isolation
+    var fakeTx = (fakeDbTransaction)tx.DbTransaction;
+    Assert.AreEqual(IsolationLevel.Serializable, fakeTx.IsolationLevel);
+}
+</source>
+
+=== Verifying Dialect-Correct SQL ===
+Use FakeDb to ensure that your `TableGateway` or `SqlContainer` is generating the correct SQL for your target platform (e.g., checking for `MERGE` in SQL Server vs `ON CONFLICT` in Postgres).
+
+<source lang="csharp">
+var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+var context = new DatabaseContext("test", factory);
+var gateway = new TableGateway<User, long>(context, auditResolver);
+
+var sc = gateway.BuildUpsert(user);
+Assert.Contains("ON CONFLICT", sc.Query.ToString());
+</source>
+
+== Best Practices ==
+
+* **Register in DI:** In your test project, register `fakeDbFactory` as the `DbProviderFactory` to allow your services to resolve it normally.
+* **Use `fakeDbFactory.Instance`:** For simple tests that don't need failure injection or specific database emulation, use the shared singleton instance.
+* **Assert on `CreatedConnections`:** The factory keeps a list of every connection it created, allowing you to inspect commands, parameters, and transaction states after the test execution.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Transactions|Transactions & Isolation Profiles]]
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]

@@ -1,0 +1,81 @@
+= Audit Handling =
+
+pengdows.crud 2.0 provides an automated system for populating audit columns like `CreatedBy`, `CreatedOn`, `LastUpdatedBy`, and `LastUpdatedOn`. This ensures that every row in your database has a reliable trail of when it was created and who last modified it.
+
+== Core Principles ==
+
+* **Always Set on Create:** When a new entity is created, **both** the `Created` and `LastUpdated` fields are populated. This allows for simple "last modified" queries without needing to check if a row has ever been updated.
+* **UTC Normalization:** All audit timestamps are automatically normalized to UTC at the framework level.
+* **Zero-Reflection Hot Path:** Audit values are injected using compiled IL delegates, ensuring maximum performance during high-volume inserts and updates.
+* **Separation of Concerns:** The framework handles the *injection* of values, while your application defines the *source* of those values (e.g., from an HTTP context or a background service).
+
+== Audit Attributes ==
+
+To enable auditing, mark your entity properties with the corresponding attributes:
+
+<source lang="csharp">
+public class User {
+    [Id(false)] public long Id { get; set; }
+
+    [CreatedBy] public string CreatedBy { get; set; }
+    [CreatedOn] public DateTime CreatedOn { get; set; }
+
+    [LastUpdatedBy] public string LastUpdatedBy { get; set; }
+    [LastUpdatedOn] public DateTime LastUpdatedOn { get; set; }
+}
+</source>
+
+== The IAuditValueResolver Interface ==
+
+Audit values are provided by a class implementing `IAuditValueResolver`. This interface is the bridge between your application's security context and the database layer.
+
+<source lang="csharp">
+public interface IAuditValueResolver
+{
+    IAuditValues Resolve();
+}
+</source>
+
+=== Example: ASP.NET Core Implementation ===
+
+A common implementation for web applications retrieves the user ID from the `HttpContext`.
+
+<source lang="csharp">
+public class WebAuditResolver : IAuditValueResolver
+{
+    private readonly IHttpContextAccessor _accessor;
+
+    public WebAuditResolver(IHttpContextAccessor accessor) => _accessor = accessor;
+
+    public IAuditValues Resolve()
+    {
+        var user = _accessor.HttpContext?.User;
+        var userId = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "system";
+        
+        return new AuditValues { 
+            UserId = userId,
+            UtcNow = DateTime.UtcNow 
+        };
+    }
+}
+</source>
+
+== Required Resolvers ==
+
+* **User Audit Columns:** If your entity uses `[CreatedBy]` or `[LastUpdatedBy]`, you **must** provide an `IAuditValueResolver`. Failure to do so will result in an `InvalidOperationException` at runtime.
+* **Timestamp-Only Audit:** If you only use `[CreatedOn]` and `[LastUpdatedOn]`, the framework can operate without a resolver by using `DateTime.UtcNow`.
+
+== Performance and Batching ==
+
+When performing batch operations (like `CreateAsync` with a collection), pengdows.crud optimizes audit handling by calling `Resolve()` **once** for the entire batch. This ensures that all entities in a single batch receive the exact same audit timestamp and user ID, while minimizing the overhead of security context lookups.
+
+== Best Practices ==
+
+* **Register as a Singleton/Scoped:** In your DI container, register your `IAuditValueResolver` with a lifetime that matches your security context (usually `Scoped` for web apps).
+* **Use Stable Identifiers:** Prefer stable surrogate IDs (like a GUID or an Integer ID) for the `UserId` instead of usernames that might change over time.
+* **Trust the Framework:** Don't manually set audit fields in your business logic; let the `TableGateway` handle it automatically to ensure consistency across your entire application.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Type-System|Advanced Type System]]
+* [[v2-Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]

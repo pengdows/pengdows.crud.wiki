@@ -1,0 +1,116 @@
+= Diagnostics and Telemetry =
+
+pengdows.crud 2.0 introduces a high-performance, built-in metrics and diagnostic engine. It provides deep visibility into database operations, connection pool health, and transaction performance without requiring external instrumentation.
+
+== Built-in Metrics Engine ==
+
+At the heart of 2.0 diagnostics is the `DatabaseMetrics` system. Every `DatabaseContext` maintains a real-time snapshot of its operational state.
+
+=== Accessing Metrics ===
+You can retrieve a point-in-time snapshot of all metrics directly from the context:
+
+<source lang="csharp">
+DatabaseMetrics snapshot = context.Metrics;
+
+Console.WriteLine($"Active Connections: {snapshot.ConnectionsCurrent}");
+Console.WriteLine($"Total Queries: {snapshot.CommandsExecuted}");
+Console.WriteLine($"P95 Latency: {snapshot.P95CommandMs}ms");
+</source>
+
+=== The MetricsUpdated Event ===
+For real-time monitoring, you can subscribe to the `MetricsUpdated` event. This event is raised whenever significant activity occurs (connections opened, queries completed, etc.).
+
+<source lang="csharp">
+context.MetricsUpdated += (sender, metrics) => {
+    // ✅ GOOD: Non-blocking observer pattern
+    _logger.LogInformation("DB Health: {current}/{max} connections", 
+        metrics.ConnectionsCurrent, metrics.PeakOpenConnections);
+};
+</source>
+
+**⚠️ Warning:** Do **NOT** call back into the `DatabaseContext` from inside a metrics event handler. This can lead to deadlocks or undefined behavior. Treat the handler as a read-only observer.
+
+== Key Metrics Tracked ==
+
+{| class="wikitable"
+! Category !! Metric !! Description
+|-
+| '''Connections''' || `ConnectionsOpened` / `Closed` || Total lifecycle counts for physical connections.
+|-
+| '''Pool Health''' || `AvgConnectionWaitMs` || Time spent waiting for a slot in the Pool Governor.
+|-
+| '''Performance''' || `P95CommandMs` / `P99CommandMs` || High-percentile latency tracking for query execution.
+|-
+| '''Errors''' || `ErrorDeadlocks` / `ErrorConstraintViolations` || Automatic tracking of common database exceptions.
+|-
+| '''Transactions''' || `TransactionsCommitted` / `RolledBack` || Overall success rate of transactional work.
+|-
+| '''Throughput''' || `RowsReadTotal` / `RowsAffectedTotal` || Total data volume moved through the context.
+|}
+
+== OpenTelemetry and Logging ==
+
+=== SQL Logging ===
+pengdows.crud integrates with `Microsoft.Extensions.Logging`. To see detailed SQL output, configure your log levels:
+
+<source lang="json">
+{
+  "Logging": {
+    "LogLevel": {
+      "pengdows.crud": "Debug"
+    }
+  }
+}
+</source>
+
+* **Debug:** Logs the SQL statement (safe for production, no parameters).
+* **Trace:** Logs the SQL statement **and** all parameter values (development only).
+
+=== OpenTelemetry Integration ===
+Because pengdows.crud uses standard ADO.NET providers, it works seamlessly with existing OpenTelemetry instrumentations:
+
+<source lang="csharp">
+services.AddOpenTelemetry()
+    .WithTracing(builder => builder
+        .AddSource("pengdows.crud")
+        .AddSqlClientInstrumentation()
+        .AddNpgsqlInstrumentation());
+</source>
+
+== Health Checks ==
+
+A robust 2.0 health check should monitor both basic connectivity and pool saturation.
+
+<source lang="csharp">
+public class DatabaseHealthCheck(IDatabaseContext context) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
+    {
+        try 
+        {
+            // 1. Check connectivity
+            await context.ExecuteScalarAsync<int>("SELECT 1");
+            
+            // 2. Check pool saturation
+            var metrics = context.Metrics;
+            if (metrics.ConnectionsCurrent > 100) // Example threshold
+                return HealthCheckResult.Degraded("High pool pressure");
+
+            return HealthCheckResult.Healthy();
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Database unreachable", ex);
+        }
+    }
+}
+</source>
+
+== Performance Analysis: The "Slow Query" Log ==
+
+The metrics engine automatically tracks `SlowCommandsTotal`. You can use this to identify bottleneck queries in production by looking at the `P95` and `P99` latencies reported in the `DatabaseMetrics` snapshot.
+
+== Related Pages ==
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Transactions|Transactions]]

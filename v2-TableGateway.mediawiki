@@ -1,0 +1,93 @@
+= TableGateway<TEntity, TId> =
+
+`TableGateway<TEntity, TId>` is the successor to `EntityHelper` in pengdows.crud 2.0. It is a high-performance, stateless, and thread-safe singleton designed to manage all CRUD operations for a specific entity type.
+
+== Purpose ==
+
+* Provide a clean, 3-tier API for SQL generation and execution.
+* Map POCOs to database tables using attributes like `[Table]`, `[Column]`, `[Id]`, and `[PrimaryKey]`.
+* Handle complex database-specific logic like **Portable Upserts** and **Optimistic Concurrency**.
+* Automatically manage **Audit Fields** and **Version Tracking**.
+
+== Key Changes from 1.0 (EntityHelper) ==
+
+* **Renamed:** `EntityHelper` is now `TableGateway`.
+* **Singleton Lifecycle:** Designed to be registered as a singleton in DI.
+* **3-Tier API:** Clear separation between building SQL, loading results, and convenience methods.
+* **Performance:** Optimized for `ValueTask` to reduce heap allocations during async operations.
+* **Thread-Safety:** Caches compiled IL accessors for maximum hydration speed without reflection overhead.
+
+== The 3-Tier API ==
+
+`TableGateway` organizes its methods into three distinct tiers to provide maximum flexibility.
+
+=== Tier 1: Build Methods ===
+These methods generate an `ISqlContainer` (SQL + Parameters) but do **not** perform any database I/O. Use these when you need to customize the query before execution.
+
+* `ISqlContainer BuildCreate(TEntity entity)` — Generates an `INSERT` statement.
+* `ISqlContainer BuildBaseRetrieve(string alias)` — Generates a `SELECT` statement with no `WHERE` clause (ideal starting point for custom queries).
+* `ISqlContainer BuildRetrieve(IEnumerable<TId> ids, string alias)` — Generates `SELECT ... WHERE id IN (...)`.
+* `ISqlContainer BuildDelete(TId id)` — Generates a `DELETE` statement.
+* `ISqlContainer BuildUpsert(TEntity entity)` — Generates a provider-specific `UPSERT` statement.
+* `ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity)` — Generates an `UPDATE` statement (Async because it may need to fetch the original row for change tracking).
+
+=== Tier 2: Load Methods ===
+These methods take a pre-built `ISqlContainer` and execute it against the database.
+
+* `ValueTask<TEntity?> LoadSingleAsync(ISqlContainer container)` — Returns the first matching row or null.
+* `ValueTask<List<TEntity>> LoadListAsync(ISqlContainer container)` — Returns a list of all matching rows.
+* `IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer container)` — Streams rows from the database (memory-efficient for large datasets).
+
+=== Tier 3: Convenience Methods ===
+These methods combine building and executing in a single call for common operations.
+
+* `ValueTask<bool> CreateAsync(TEntity entity)` — Inserts the entity; returns true if successful.
+* `ValueTask<int> UpdateAsync(TEntity entity)` — Updates the entity; returns the number of affected rows.
+* `ValueTask<int> DeleteAsync(TId id)` — Deletes by `[Id]`; returns the number of affected rows.
+* `ValueTask<int> UpsertAsync(TEntity entity)` — Performs an Upsert; returns the number of affected rows.
+* `ValueTask<TEntity?> RetrieveOneAsync(TId id)` — Fetches a single entity by its `[Id]`.
+* `ValueTask<TEntity?> RetrieveOneAsync(TEntity entityLookup)` — Fetches a single entity using its `[PrimaryKey]` columns.
+* `ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TId> ids)` — Fetches multiple entities by their `[Id]`.
+
+== Dependency Injection ==
+
+`TableGateway` is designed to be registered as a **Singleton**.
+
+<pre>
+services.AddSingleton<ITableGateway<User, long>, TableGateway<User, long>>();
+</pre>
+
+If you extend `TableGateway` for custom queries (the recommended pattern), register your specific implementation:
+
+<pre>
+public class UserGateway : TableGateway<User, long>, IUserGateway
+{
+    public UserGateway(IDatabaseContext context, IAuditValueResolver resolver) 
+        : base(context, resolver) { }
+
+    public async Task<List<User>> GetActiveUsersAsync()
+    {
+        var sc = BuildBaseRetrieve("u");
+        sc.Query.Append(" WHERE ");
+        sc.Query.Append(sc.WrapObjectName("u.is_active"));
+        sc.Query.Append(" = 1");
+        return await LoadListAsync(sc);
+    }
+}
+
+// Registration
+services.AddSingleton<IUserGateway, UserGateway>();
+</pre>
+
+== Core Invariants ==
+
+* **Required `[Id]`:** Every entity must have exactly one property marked with `[Id]`.
+* **UTC by Default:** All `DateTime` and `DateTimeOffset` values are handled as UTC.
+* **Audit Fields:** If `[CreatedBy]` or `[LastUpdatedBy]` are used, an `IAuditValueResolver` must be provided.
+* **Optimistic Concurrency:** Use the `[Version]` attribute to enable automatic row version checking.
+
+== Related Pages ==
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
+* [[v2-Audit-Handling|Audit Handling]]
+* [[v2-Type-System|Advanced Type System]]
+* [[v2-Dialects|Dialects & Portability]]

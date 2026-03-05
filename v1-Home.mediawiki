@@ -1,0 +1,258 @@
+= Welcome to pengdows.crud =
+
+
+pengdows.crud is a high-performance, low-friction data access layer designed for .NET developers who want full control, strong typing, and predictable SQL without the bloat or unpredictability of traditional ORMs.
+
+== Why pengdows.crud? ==
+
+* Designed by a developer who deeply understands SQL, transactions, concurrency, and cross-database quirks.
+* Strong opinions on what makes a good schema: real primary keys should reflect the reason for a row’s existence — not a pseudokey.
+* Emphasizes readable, secure, and testable code.
+* Built-in audit field handling, enum parsing, JSON support, transaction scopes, and strict type coercion.
+* Works across multiple databases by enforcing sane, standard behaviors and overriding vendor quirks.
+
+== Key Features ==
+
+* Full CRUD generation via [[v1-EntityHelper|EntityHelper]] — easily extended with custom SQL
+* Transparent handling of enums, JSON, GUIDs, and DateTime values
+* Parameterization helpers that adapt to the target database’s syntax (<code>@</code>, <code>:</code>, or <code>?</code>)
+* Multi-tenancy via separate database contexts
+* Intelligent connection management via <code>DbMode</code>, including "open late, close early"
+* Precise control of transaction boundaries using [[v1-TransactionContext]]
+* Designed to support CQRS, audit trails, and stored procedures
+* Full support for dependency injection (including for logging, audit context, and entity helpers)
+* Deep integration with .NET’s ADO.NET stack (not a leaky abstraction)
+
+== Supported Databases ==
+
+''pengdows.crud'' has been tested with, and directly supports the following databases:
+
+* '''SQL Server''' / LocalDB / Express  
+* '''PostgreSQL''' (also includes TimescaleDB, as it is indistinguishable from PostgreSQL)  
+* '''Oracle'''  
+* '''MySQL'''  
+* '''MariaDB'''  
+* '''SQLite'''  
+* '''Firebird'''  
+* '''CockroachDB'''  
+* '''DuckDB'''
+
+=== Requirements for Support ===
+
+To be supported, a database '''must''' meet all of the following criteria:
+
+* A working, actively maintained '''ADO.NET provider compatible with .NET 8+'''
+* Support for '''named or positional SQL parameters'''
+* A functional <code>connection.GetSchema("DataSourceInformation")</code> implementation
+* A correctly working <code>DbProviderFactory</code>
+
+<blockquote>SQLite passed all requirements via manual testing and targeted support.</blockquote>
+
+=== Not Supported (No modern .NET provider) ===
+
+These databases are explicitly not supported due to the absence of a current, secure, and maintained ADO.NET provider:
+
+* [https://www.oracle.com/database/technologies/related/timesten.html TimesTen]  
+* [https://www.ibm.com/products/db2 DB2]  
+* [https://www.ibm.com/products/informix Informix]  
+* [https://www.sap.com/products/technology-platform/sybase-ase.html Sybase ASE]  
+* [https://www.sap.com/products/technology-platform/sql-anywhere.html SQL Anywhere]  
+
+Even if legacy providers exist, they do not meet the security, compatibility, or async requirements of .NET 8+.
+
+=== May Work with Vendor Compliance ===
+
+The following databases could be supported if vendors publish a .NET 8+ compatible ADO.NET provider that fully supports <code>DbProviderFactory</code> and <code>GetSchema("DataSourceInformation")</code>:
+
+* [https://www.tmaxsoft.com/products/tibero/ Tibero]  
+* [https://www.vertica.com/ Vertica]  
+* [https://www.singlestore.com/ SingleStore]  
+* [https://www.oracle.com/database/technologies/related/timesten.html TimesTen]  
+* [https://www.ibm.com/products/db2 DB2]  
+* [https://www.ibm.com/products/informix Informix]  
+* [https://www.sap.com/products/technology-platform/sybase-ase.html Sybase ASE]  
+* [https://www.sap.com/products/technology-platform/sql-anywhere.html SQL Anywhere]  
+
+<blockquote>Want support for one of these? Contact the vendor and ask them to ship a modern, secure ADO.NET provider that properly supports async, <code>DbProviderFactory</code>, and SQL parameterization.</blockquote>
+
+== Not an ORM — On Purpose ==
+
+pengdows.crud is not an ORM. It doesn’t track entity state, generate SELECT * queries, or try to hide the database from you. Instead, it helps you write SQL that is:
+
+* Predictable
+* Secure
+* Performant
+
+It uses objects to store your data in a typesafe way, and it uses those objects, to help you write basic SQL for create/insert, update, retrieve/select, and delete statements.  It writes these statements assuming 
+
+# your .net provider supplies DataSourceInformation meta data from connection.GetSchema
+# it provides information about things like quoting chars, named parameter support and the like.
+# your database handles regular sql properly, i.e.  <code>SELECT col1, col2, col3 FROM tableName WHERE id=1 </code>
+
+== Philosophy in a Nutshell ==
+
+* Be explicit. Don’t assume things will “just work” across databases.
+* Use everything from the provider possible, to prevent lock-in.  This includes DataSourceInformation, creating everything using DbProviderFactory, and more.
+* [[v1-Primary-Keys-and-Pseudokeys|Primary keys aren't the same thing as pseudokeys]].
+* Audit everything. Log in UTC.
+* Connections are precious: open late, close early.
+* Transactions should enforce minimum isolation levels.
+* SQL should be parameterized — always.
+* Use singletons and DI wisely to avoid reflection or recomputation. 
+
+== Tool Comparison ==
+
+{| class="wikitable sortable"
+! Feature / Tool
+! pengdows.crud
+! Raw ADO.NET
+! Dapper
+! RepoDb
+! EF Core
+! NHibernate
+
+|-
+| '''Supported RDBMS'''
+| ✅ 8+ fully tested and tuned with native .NET 8+ providers
+| ⚠️ Provider-specific (your burden)
+| ⚠️ Common (SQL Server, MySQL, PostgreSQL)
+| ⚠️ Primarily SQL Server, some MySQL/PostgreSQL
+| ⚠️ Claims broad support, but needs specific drivers (some paywalled)
+| ⚠️ Claims 10+ via dialects, many lack modern providers
+
+|-
+| '''Parameterization'''
+| ✅ Always safe, auto-named
+| ⚠️ Manual, high risk if mishandled
+| ⚠️ Manual, developer’s responsibility
+| ✅ Safe, named or anonymous
+| ✅ Auto-managed
+| ✅ Auto-managed
+
+|-
+| '''Audit field support'''
+| ✅ Built-in, per-type, per-field
+| ❌ None
+| ❌ None
+| ⚠️ Requires manual implementation
+| ⚠️ Requires explicit hooks
+| ⚠️ Requires interceptors
+
+|-
+| '''Entity change tracking'''
+| ❌ Explicit only (predictable)
+| ❌ None
+| ❌ None
+| ❌ None
+| ✅ Automatic
+| ✅ Automatic
+
+|-
+| '''LINQ or Expressions'''
+| ❌ Never (SQL-first only)
+| ❌ None
+| ❌ None
+| ❌ None
+| ✅ Full LINQ integration
+| ⚠️ Partial (HQL + Criteria)
+
+|-
+| '''Strong typing'''
+| ✅ Full DbType-aware via TypeMapRegistry
+| ⚠️ Manual
+| ⚠️ Object mapping
+| ✅ POCO-based with mapping support
+| ✅ Yes
+| ✅ Yes
+
+|-
+| '''Multi-tenant support'''
+| ✅ Scoped, safe, and opt-in
+| ❌ None
+| ❌ None
+| ❌ None
+| ⚠️ Requires custom extensions
+| ⚠️ Complex and error-prone
+
+|-
+| '''Custom SQL'''
+| ✅ First-class citizen (encouraged)
+| ✅ Native
+| ✅ Native
+| ✅ Native, with extensions
+| ⚠️ Via FromSqlRaw with caveats
+| ⚠️ Via HQL/SQL; joins and projections are painful
+
+|-
+| '''Async/await support'''
+| ✅ Full async for all operations
+| ⚠️ Depends on provider
+| ✅ Yes
+| ⚠️ Partial (some methods only)
+| ✅ Yes (provider quality varies)
+| ⚠️ Partial or wrapper-based
+
+|-
+| '''Transaction control'''
+| ✅ Scoped, layered, and safe
+| ⚠️ Manual only
+| ⚠️ Manual
+| ⚠️ Manual with helpers
+| ✅ Scoped to DbContext
+| ✅ Scoped to ISession
+
+|-
+| '''Unit testable / mockable'''
+| ✅ Fully interface-driven
+| ❌ Difficult due to tight coupling
+| ⚠️ Some DI possible
+| ⚠️ Requires abstraction wrappers
+| ⚠️ Requires special setup
+| ⚠️ Requires special setup
+
+|-
+| '''Connection mode control'''
+| ✅ Fine-grained (DbMode: Standard, KeepAlive, SingleWriter, SingleConnection, Best)
+| ❌ None
+| ❌ None
+| ⚠️ Manual per-query
+| ❌ Hidden and implicit
+| ❌ Hidden and implicit
+
+|-
+| '''Migration support'''
+| ❌ Not included (SQL-first by design)
+| ❌ None
+| ❌ None
+| ❌ None
+| ✅ With EF Migrations
+| ✅ With SchemaExport / FluentNH
+
+|-
+| '''Philosophy'''
+| SQL-first, explicit, secure, DI-friendly
+| Manual everything
+| Micro-ORM, lightweight
+| POCO-first, SQL-friendly extensions
+| Code-first abstraction
+| Graph-based object modeling
+|}
+
+
+'''Summary:''' ''pengdows.crud'' delivers strict SQL control, audit and parameter safety, multitenancy, and full async compatibility across 8 production RDBMSs — with **no hidden costs**, no third-party lock-in, and **no surprises**. Competing tools may claim broad support, but often require commercial providers, custom hacks, or painful workarounds for real-world parity.
+
+'''Note:''' ''pengdows.crud'' covers 80–90% of databases commonly used in practice, and supports '''every RDBMS with a modern .NET ADO.NET provider''' that passed real-world testing. If a provider works and meets the project standards, support is trivial to add.
+
+== Where to Go Next ==
+
+* [[v1-EntityHelper|EntityHelper]] — Core CRUD abstraction
+* [[v1-SqlContainer]] — Build and execute SQL safely
+* [[v1-Transactions]] — Scoped, safe transactional operations
+* [[v1-Connection Management and DbMode]] — Fine-grained connection lifecycle control
+* [[v1-Type Coercion]] — How DB types map to POCOs
+* [[v1-Audit Handling]] — Timestamps and user tracking
+* [[v1-Primary Keys and Pseudokeys]] — Schema design philosophy
+* [[v1-ExtendingEntityHelper|Extending EntityHelper<TEntity,TRowID>]] — Custom finders, reusable helpers
+* [[v1-Supported Databases]] — Compatibility matrix and caveats
+* [[v1-Security Practices]] 
+* [[v1-Diagnostics and Telemetry]]

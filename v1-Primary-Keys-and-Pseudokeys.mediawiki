@@ -1,0 +1,307 @@
+= Primary Keys vs Surrogate Keys: The Performance Impact =
+
+{{Note|This page explains the key distinction between business identity (Primary Keys) and system identity (Surrogate/Pseudo Keys), and why conflating them hurts database performance.}}
+
+== The Core Problem ==
+
+Most developers make this expensive mistake:
+
+<source lang="sql">
+CREATE TABLE users (
+  id INT IDENTITY(1,1) PRIMARY KEY,   -- ❌ Conflates system ID with business identity
+  username VARCHAR(50) UNIQUE,        -- ✅ The actual business identifier  
+  email VARCHAR(255) UNIQUE
+);
+</source>
+
+'''Problem:''' You're treating a system convenience (auto-increment ID) as business identity, paying for it in reads, writes, and index performance.
+
+== The Three Concepts You Must Separate ==
+
+{| class="wikitable"
+! Concept !! Purpose !! Examples !! pengdows.crud Attribute
+|-
+| '''Primary Key (PK)''' || Business identity - why the row exists || <code>username</code>, <code>email</code>, <code>(order_id, line_item)</code> || <code>[PrimaryKey]</code>
+|-
+| '''Surrogate Key''' || Stable system ID for FKs and references || <code>INT</code>, <code>UUIDv7</code>, <code>NEWSEQUENTIALID()</code> || <code>[Id]</code>
+|-
+| '''Clustered Index''' || Physical storage order (engine-dependent) || Time ranges, frequently-queried columns || Engine-specific
+|}
+
+== Candidate Keys ==
+
+Any combination of columns that uniquely identify a record based on '''real-world meaning'''. These are your legitimate business identifiers.
+
+'''Examples:'''
+* <code>username</code> (unique login identifier)
+* <code>email</code> (unique contact method)
+* <code>sku</code> (unique product identifier)
+* <code>(customer_id, order_date, line_number)</code> (composite business key)
+
+== Primary Keys: Business Identity ==
+
+A '''primary key''' is the candidate key you choose to represent the record's core identity. This should reflect the "reason for the row's existence."
+
+'''Requirements:'''
+* Must be '''NOT NULL'''
+* Must be '''unique'''
+* Should represent a '''real-world concept'''
+* Drives your main query patterns
+
+'''In pengdows.crud:''' Marked with <code>[PrimaryKey]</code> attribute. May span multiple columns. Used by <code>BuildWhereByPrimaryKey()</code> and <code>RetrieveByPrimaryKey()</code>.
+
+<source lang="csharp">
+public class User {
+    [Id, Column("id")]
+    public Guid Id { get; set; }                 // Surrogate key for FKs
+    
+    [PrimaryKey, Column("username")]
+    public string Username { get; set; }         // Business identity
+    
+    [Column("email")]
+    public string Email { get; set; }
+}
+</source>
+
+== Surrogate Keys (Pseudo Keys): System Identity ==
+
+A '''surrogate key''' is a synthetic identifier that exists purely for system purposes — not business meaning.
+
+'''Characteristics:'''
+* Usually auto-generated (<code>IDENTITY</code>, <code>GUID</code>, <code>UUID</code>)
+* Stable over time (safe for foreign key references)
+* No business significance
+* Single column for simplicity
+
+'''In pengdows.crud:'''
+* Marked with <code>[Id]</code> attribute
+* Used by <code>EntityHelper<T, TID></code> for default CRUD operations
+* Only one <code>[Id]</code> property allowed per class
+
+== Database Engine Differences ==
+
+{| class="wikitable"
+! Database !! Clustering Behavior !! Key Points
+|-
+| '''SQL Server''' || PK is clustered by default || Use <code>PRIMARY KEY NONCLUSTERED</code> when business key isn't optimal for clustering
+|-
+| '''MySQL/InnoDB''' || PK is always clustered || Your PK choice = your clustering choice. Secondary indexes store full PK.
+|-
+| '''PostgreSQL''' || Heap tables, no maintained clustering || PK is just a unique B-tree. Use BRIN for time ranges.
+|-
+| '''SQLite''' || <code>INTEGER PRIMARY KEY</code> = rowid || Non-integer PKs create separate unique indexes
+|}
+
+== Performance Anti-Patterns ==
+
+=== ❌ Worst Practice: Random UUID as Clustered Index ===
+
+<source lang="sql">
+-- SQL Server: causes page splits, fragmentation, write amplification
+CREATE TABLE users (id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID());
+
+-- MySQL/InnoDB: random clustering + large secondary indexes
+CREATE TABLE users (id CHAR(36) PRIMARY KEY DEFAULT (UUID()));
+</source>
+
+'''Why it's slow:''' Random inserts into clustered structure cause page splits, fragmentation, and poor cache locality.
+
+=== ✅ Better Approach: Separate Concerns ===
+
+'''SQL Server:'''
+<source lang="sql">
+CREATE TABLE dbo.Users(
+  Id UNIQUEIDENTIFIER DEFAULT NEWSEQUENTIALID(),     -- Time-ordered surrogate
+  Username NVARCHAR(50) NOT NULL,                     -- Business identity
+  CreatedUtc DATETIME2 DEFAULT SYSUTCDATETIME(),
+  
+  CONSTRAINT PK_Users PRIMARY KEY NONCLUSTERED (Username),  -- Business key as PK
+  CONSTRAINT UQ_Users_Id UNIQUE (Id)                        -- Surrogate for FKs
+);
+CREATE CLUSTERED INDEX CX_Users_CreatedUtc ON dbo.Users(CreatedUtc);  -- Cluster on query pattern
+</source>
+
+'''MySQL/InnoDB:'''
+<source lang="sql">
+CREATE TABLE users (
+  id BINARY(16) NOT NULL,                               -- UUIDv7 in binary
+  username VARCHAR(50) NOT NULL,
+  created_utc DATETIME(6) NOT NULL,
+  
+  PRIMARY KEY (created_utc, id),                        -- Time + tiebreaker clustering
+  UNIQUE KEY uq_users_id (id),                          -- Stable FK target
+  UNIQUE KEY uq_users_username (username)               -- Business lookup
+);
+</source>
+
+== Best Practices ==
+
+=== The Golden Rules ===
+
+# '''Separate identity from clustering''' - they serve different purposes
+# '''Use business keys as Primary Keys''' - model reality, not convenience
+# '''Use surrogate keys for FKs''' - stable references across systems
+# '''Choose clustering per engine''' - align with your dominant query patterns
+# '''Store UUIDs efficiently''' - <code>BINARY(16)</code>, not <code>CHAR(36)</code>
+# '''Avoid random clustering''' - use time-ordered IDs (UUIDv7, NEWSEQUENTIALID())
+
+=== Query Performance Impact ===
+
+'''Before (anti-pattern):'''
+<source lang="sql">
+-- Requires extra JOIN step through surrogate key
+SELECT o.* FROM orders o
+JOIN users u ON u.id = o.user_id        -- Indirect lookup
+WHERE u.username = 'john_doe'
+  AND o.order_date >= '2024-01-01';
+</source>
+
+'''After (optimized):'''
+<source lang="sql">
+-- Direct business key lookup, aligned clustering
+SELECT o.* FROM orders o  
+JOIN users u ON u.username = o.username  -- Direct business key join
+WHERE u.username = 'john_doe'           -- Index-aligned lookup
+  AND o.order_date >= '2024-01-01';    -- Clustered time scan
+</source>
+
+'''Result:''' Fewer page reads, better cache locality, lower p95/p99 latency.
+
+== UUID Storage Optimization ==
+
+=== ❌ Wrong Way (36 bytes): ===
+<source lang="sql">
+id CHAR(36)  -- '550e8400-e29b-41d4-a716-446655440000'
+</source>
+
+=== ✅ Right Way (16 bytes): ===
+<source lang="sql">
+id BINARY(16)        -- MySQL
+id uuid              -- PostgreSQL  
+id UNIQUEIDENTIFIER  -- SQL Server
+</source>
+
+'''Use UUIDv7 for time-locality:''' Timestamp prefix ensures better clustering than random UUIDv4.
+
+=== pengdows.crud's Built-in UUIDv7 Generator ===
+
+pengdows.crud includes <code>Uuid7Optimized</code> - a high-performance, RFC 9562-compliant UUIDv7 generator:
+
+<source lang="csharp">
+using pengdows.crud;
+
+// Generate time-ordered UUIDs for optimal clustering
+var id = Uuid7Optimized.NewUuid7();
+
+// High-performance no-wait version (returns false if counter exhausted)
+if (Uuid7Optimized.TryNewUuid7(out var uuid))
+{
+    // Use the UUID
+}
+
+// Direct byte generation (avoids Guid allocation)
+Span<byte> buffer = stackalloc byte[16];
+Uuid7Optimized.NewUuid7Bytes(buffer);
+</source>
+
+'''Features:'''
+* '''Thread-safe''' with per-thread counters (no lock contention)
+* '''Monotonic ordering''' within process scope (up to 4,096 IDs/ms per thread)
+* '''Clock drift handling''' with bounded backward time tolerance
+* '''High throughput''' with buffered randomness and optimized allocations
+* '''RFC 9562 compliant''' with proper version and variant bits
+
+'''Framework Compatibility:'''
+* '''.NET 8:''' Use <code>pengdows.crud.Uuid7Optimized</code> (included)
+* '''.NET 9+:''' Choose between <code>pengdows.crud.Uuid7Optimized</code> or native <code>Guid.CreateVersion7()</code>
+* '''Performance:''' pengdows.crud's implementation is optimized for high-throughput scenarios with thread-local state
+
+== Migration Strategy ==
+
+=== Step 1: Add Business Key Constraints ===
+<source lang="sql">
+ALTER TABLE users ADD CONSTRAINT uq_users_username UNIQUE (username);
+ALTER TABLE users ADD CONSTRAINT uq_users_id UNIQUE (id);
+</source>
+
+=== Step 2: Update Application Code ===
+<source lang="csharp">
+// Support both access patterns
+var user1 = await helper.RetrieveOneAsync("john_doe");           // Business key
+var user2 = await helper.RetrieveOneAsync(userId);               // Surrogate key
+</source>
+
+=== Step 3: Rebuild Indexes (Engine-Specific) ===
+<source lang="sql">
+-- SQL Server: Make PK non-clustered, cluster on access pattern
+ALTER TABLE users DROP CONSTRAINT PK_users;
+ALTER TABLE users ADD CONSTRAINT PK_users PRIMARY KEY NONCLUSTERED (username);
+CREATE CLUSTERED INDEX CX_users_created_utc ON users(created_utc);
+</source>
+
+== When to Break the Rules ==
+
+* '''Unstable business keys''' (social handles that can change) → Use surrogate PK + UNIQUE business constraint
+* '''Logs, queues, time-series''' → Monotonic clustering (IDENTITY, UUIDv7) more important than business identity  
+* '''ORM constraints''' → Keep surrogate PK for framework compatibility, enforce business uniqueness separately
+* '''Distributed systems''' → Global uniqueness coordination challenges
+
+== pengdows.crud Implementation ==
+
+pengdows.crud enforces this philosophy through its attribute system:
+
+* <code>[Id]</code> marks a unique surrogate key column — single column only
+* <code>[PrimaryKey]</code> may be used on one or more fields for business identity
+* Tables '''must''' have a unique single-column <code>[Id]</code> to use full EntityHelper automation
+* <code>BuildWhereByPrimaryKey()</code> and <code>RetrieveByPrimaryKey()</code> target <code>[PrimaryKey]</code> columns, not <code>[Id]</code>
+
+=== Flexible CRUD Operations ===
+
+<source lang="csharp">
+// By business primary key - optimal for most queries
+var user1 = await helper.RetrieveOneAsync("john_doe");
+await helper.DeleteAsync("john_doe");
+
+// By surrogate ID - useful for FK relationships
+var user2 = await helper.RetrieveOneAsync(userId);
+await helper.DeleteAsync(userId);
+
+// Upsert by business key - handles conflicts naturally
+await helper.UpsertAsync(new User { 
+    Username = "john_doe", 
+    Email = "john@example.com" 
+});
+</source>
+
+=== Benefits of This Approach ===
+
+* '''Performance:''' Query patterns align with business logic and indexes
+* '''Flexibility:''' Support both business key and surrogate key operations  
+* '''Consistency:''' Stable foreign key references with surrogate IDs
+* '''Maintainability:''' Schema reflects real-world concepts, not ORM limitations
+* '''Deterministic IDs:''' Use hash-derived UUIDs for predictable references while maintaining business uniqueness
+
+== Troubleshooting Common Issues ==
+
+=== Random Insert Performance Degradation ===
+'''Cause:''' UUIDv4 or NEWID() in clustered structure  
+'''Solution:''' Use UUIDv7, NEWSEQUENTIALID(), or cluster on time column
+
+=== Large Secondary Index Sizes (MySQL) ===
+'''Cause:''' Composite or large PK stored in every secondary index  
+'''Solution:''' Use shorter surrogate key or optimize PK composition
+
+=== Business Key Changes Breaking FKs ===
+'''Cause:''' Using business key for foreign key references  
+'''Solution:''' Use stable surrogate key for FKs, business key for lookups
+
+=== Poor Time-Range Query Performance ===
+'''Cause:''' Clustering doesn't align with temporal queries  
+'''Solution:''' Include time dimension in clustering key
+
+== Related Pages ==
+
+* [[v1-EntityHelper|EntityHelper]] - CRUD operations by business key or surrogate ID
+* [[v1-SqlContainer]] - Container and dependency injection patterns
+* [[v1-Connection Management and DbMode]] - Database engine-specific optimizations
+* [[v1-Supported Databases]] - Engine-specific clustering behaviors

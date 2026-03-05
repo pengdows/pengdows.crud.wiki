@@ -1,0 +1,197 @@
+= SQLite: Changes to Default Behavior =
+
+pengdows.crud applies specific PRAGMA settings to ensure SQLite behaves with enhanced data integrity and follows relational database best practices that are often disabled by default for backward compatibility.
+
+== Session Settings Injected ==
+
+<source lang="csharp">
+PRAGMA foreign_keys = ON;
+</source>
+
+This PRAGMA setting is injected automatically when a connection is opened. It ensures:
+
+{| class="wikitable"
+! Setting
+! Purpose
+! Default Behavior Without Setting
+|-
+| <code>PRAGMA foreign_keys = ON</code>
+| Enforces foreign key constraints for referential integrity
+| SQLite ignores foreign key constraints by default, allowing orphaned records and data inconsistencies that would be prevented in other databases
+|}
+
+== Implications for Developers ==
+
+* Foreign key constraints are enforced, preventing orphaned records and maintaining referential integrity
+* DELETE operations will fail if they would create orphaned child records (unless CASCADE is specified)
+* INSERT operations will fail if they reference non-existent parent records  
+* Database behavior is more consistent with other relational database systems
+* Data integrity is maintained automatically rather than relying on application-level checks
+
+== Why This Setting Matters ==
+
+SQLite disables foreign key enforcement by default for backward compatibility with older applications. However, this creates several problems:
+
+* **Silent Data Corruption**: Records can reference non-existent parent records
+* **Orphaned Data**: Child records remain when parent records are deleted
+* **Inconsistent Behavior**: Same schema behaves differently in SQLite vs other databases
+* **Hidden Bugs**: Application logic errors are masked rather than caught early
+
+pengdows.crud enables foreign key enforcement to provide consistent, reliable behavior across all supported databases.
+
+== Version-Specific Features ==
+
+SQLite's feature support varies by version. pengdows.crud automatically detects and enables features based on your SQLite version:
+
+{| class="wikitable"
+! Feature
+! Minimum Version
+! Notes
+|-
+| JSON Types
+| SQLite 3.45+
+| Native JSON column support with JSON1 extension functions
+|-
+| Window Functions  
+| SQLite 3.25+
+| Advanced analytical SQL capabilities including OVER clauses
+|-
+| Common Table Expressions (CTEs)
+| SQLite 3.8.3+
+| Recursive and non-recursive WITH clauses
+|-
+| INSERT ON CONFLICT
+| SQLite 3.24+
+| UPSERT operations using ON CONFLICT clause (enabled for all supported versions)
+|-
+| Savepoints
+| SQLite 3.6.8+
+| Nested transaction control within transactions (enabled for all supported versions)
+|}
+
+== Connection Management Modes ==
+
+SQLite's connection behavior depends on the database type:
+
+=== In-Memory Databases ===
+* Connection string: <code>Data Source=:memory:</code>
+* **Automatic Mode**: [[v1-Connection Management and DbMode#SingleConnection|SingleConnection]]
+* Database exists only while connection is open
+* Extremely fast for temporary data and testing
+* Data is lost when connection closes
+
+=== File-Based Databases ===
+* Connection string: <code>Data Source=/path/to/database.db</code>  
+* **Automatic Mode**: [[v1-Connection Management and DbMode#SingleWriter|SingleWriter]]
+* Database persists to disk
+* Multiple readers allowed, single writer for consistency
+* Ideal for desktop applications and local data storage
+
+== Parameter Syntax ==
+
+SQLite uses <code>@parameter</code> syntax for named parameters:
+
+<source lang="csharp">
+SELECT * FROM users WHERE user_id = @userId AND status = @userStatus
+</source>
+
+== SQLite-Specific Optimizations ==
+
+=== Performance PRAGMAs ===
+For high-performance scenarios, consider additional PRAGMAs (not set automatically by pengdows.crud):
+
+<source lang="csharp">
+PRAGMA synchronous = NORMAL;        -- Faster writes, still crash-safe
+PRAGMA cache_size = 10000;          -- Larger page cache
+PRAGMA temp_store = memory;         -- Temporary tables in RAM
+PRAGMA journal_mode = WAL;          -- Write-Ahead Logging for better concurrency
+</source>
+
+=== Type Affinity ===
+SQLite uses type affinity rather than strict typing:
+* **TEXT**: String data
+* **NUMERIC**: Numbers (integer or floating-point)  
+* **INTEGER**: Whole numbers
+* **REAL**: Floating-point numbers
+* **BLOB**: Binary data
+
+pengdows.crud handles type mapping automatically, ensuring .NET types are correctly stored and retrieved.
+
+== Advanced SQLite Features ==
+
+=== INSERT ON CONFLICT (UPSERT) ===
+SQLite provides excellent UPSERT support through INSERT ON CONFLICT:
+
+<source lang="csharp">
+INSERT INTO users (id, name, email) 
+VALUES (@id, @name, @email)
+ON CONFLICT(id) DO UPDATE SET 
+    name = excluded.name,
+    email = excluded.email;
+</source>
+
+pengdows.crud uses this automatically for upsert operations on SQLite.
+
+=== Full-Text Search ===
+SQLite supports FTS (Full-Text Search) extensions:
+
+<source lang="csharp">
+-- Create FTS virtual table
+CREATE VIRTUAL TABLE articles_fts USING fts5(title, content);
+
+-- Search with pengdows.crud
+var container = context.CreateSqlContainer();
+container.Query.Append("SELECT * FROM articles_fts WHERE articles_fts MATCH @searchTerm");
+container.AddParameterWithValue("searchTerm", DbType.String, "database optimization");
+</source>
+
+== SQL Standard Compliance ==
+
+SQLite has improved SQL standard compliance significantly over versions:
+
+* **SQLite 3.45+**: SQL:2016 compliance with JSON support and advanced features
+* **SQLite 3.35+**: SQL:2011 compliance with window functions and enhanced capabilities
+* **SQLite 3.25+**: SQL:2008 compliance with window functions
+* **SQLite 3.8.3+**: SQL:2003 compliance with CTEs
+* **Earlier versions**: SQL:99 compliance with basic features
+
+== Limitations and Workarounds ==
+
+SQLite has some inherent limitations that pengdows.crud works around:
+
+{| class="wikitable"
+! Limitation
+! pengdows.crud Workaround
+|-
+| No stored procedures
+| All logic handled in application code
+|-
+| Limited ALTER TABLE support
+| Schema changes require table recreation (handle manually)
+|-
+| No MERGE statement
+| Uses INSERT ON CONFLICT for upsert operations
+|-
+| Single writer at a time
+| Automatic SingleWriter DbMode
+|-
+| No user/role security
+| File system permissions control access
+|}
+
+== Testing and Development Benefits ==
+
+SQLite is excellent for testing and development:
+
+* **Fast Setup**: No server installation required
+* **Portable**: Database is a single file
+* **Consistent**: Same SQL behavior as production databases (with pengdows.crud)
+* **Isolated**: Each test can use a separate database file or in-memory database
+* **Debuggable**: Database files can be easily examined with SQLite tools
+
+== Related Documentation ==
+
+* [[v1-Supported Databases]] - Full database compatibility matrix
+* [[v1-Connection Management and DbMode]] - Connection strategies for SQLite
+* [[v1-Performance-Optimization]] - SQLite-specific performance tuning
+* [https://www.sqlite.org/docs.html SQLite Official Documentation]

@@ -1,0 +1,57 @@
+= Supported Databases =
+
+'''pengdows.crud 2.0''' is built for modern .NET 8+ environments and supports a wide range of relational databases. It leverages a powerful dialect system to ensure portability while taking full advantage of database-specific features.
+
+== Fully Supported Databases ==
+
+The following databases are directly tested and optimized in 2.0:
+
+=== SQL Server / Azure SQL / LocalDB ===
+* **Optimizations:** Uses native `MERGE` for upserts, optimized parameter handling, and support for `DbDataSource`.
+* **Legacy Support:** Automatically handles older versions while preferring modern syntax for Azure SQL.
+* **DbMode:** Use `KeepAlive` for LocalDB to prevent automatic database unload.
+
+=== PostgreSQL / CockroachDB / YugabyteDB ===
+* **Optimizations:** First-class support for `NpgsqlDataSource`, native `JSONB`, arrays, and `INSERT ... ON CONFLICT`.
+* **Isolation:** Portable `SafeNonBlockingReads` maps to native snapshot behaviors.
+* **CockroachDB:** Explicitly optimized for serializable isolation and retry-safe logic.
+
+=== Oracle ===
+* **Optimizations:** Native `MERGE` support, automatic `NUMBER` type coercion, and standard `BEGIN...END` wrapping for stored procedures.
+* **Type System:** Advanced handling for `INTERVAL` types and native JSON (12c+).
+
+=== MySQL / MariaDB / TiDB ===
+* **Optimizations:** Automatic ANSI mode enforcement, native `JSON` support, and `INSERT ... ON DUPLICATE KEY UPDATE` for upserts.
+* **TiDB:** Specific dialect refinements for distributed MySQL-compatible workloads.
+
+=== SQLite / DuckDB ===
+* **Optimizations:** 2.0 introduces the **Pool Governor** for safe concurrent writes in file-based SQLite and DuckDB.
+* **Auto-Mode:** `DbMode.Best` automatically detects `:memory:` vs file-based databases and configures the correct concurrency model.
+
+=== Snowflake ===
+* **New in 2.0:** Dedicated dialect for Snowflake, handling its specific session management and SQL standard quirks.
+
+=== Firebird ===
+* **Optimizations:** Strong SQL standard compliance with native `MERGE` and Savepoint support.
+
+== Database Support Criteria ==
+
+To be fully supported by pengdows.crud 2.0, a database must:
+
+1. Have a current .NET 8+ ADO.NET provider.
+2. Support `DbProviderFactory` (or preferably `DbDataSource`).
+3. Comply with ANSI SQL for core CRUD operations.
+4. Support named parameters (e.g., `@p1`, `:p1`, or `$1`).
+5. Provide a reliable mechanism for retrieving generated identities (e.g., `RETURNING`, `OUTPUT`, or `SCOPE_IDENTITY`).
+
+== Dialect Portability ==
+
+The 2.0 dialect system ensures that your code remains portable. If you move from SQL Server to PostgreSQL, the framework automatically translates:
+* **Upserts:** `MERGE` → `ON CONFLICT`
+* **Identifiers:** `[name]` → `"name"`
+* **Parameters:** `@p1` → `$1`
+
+== Related Pages ==
+* [[v2-Dialects|Dialects & Portability]]
+* [[v2-Connection-Management-and-DbMode|Connection & DbMode]]
+* [[v2-TableGateway|TableGateway (Core)]]

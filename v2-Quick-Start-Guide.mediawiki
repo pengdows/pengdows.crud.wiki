@@ -1,0 +1,157 @@
+= Quick Start Guide (2.0) =
+
+This guide will get you up and running with **pengdows.crud 2.0** in under 10 minutes. We'll cover entity mapping, dependency injection, and basic CRUD operations.
+
+== 1. Installation ==
+
+Install the core library and the abstractions package:
+
+<source lang="bash">
+dotnet add package pengdows.crud
+dotnet add package pengdows.crud.abstractions
+</source>
+
+== 2. Define Your Entity ==
+
+pengdows.crud uses attributes to map your C# classes to database tables. We recommend using **UUIDv7** for primary keys as it provides time-ordered, globally unique identifiers that are index-friendly.
+
+<source lang="csharp">
+using System.Data;
+using pengdows.crud;
+using pengdows.crud.attributes;
+
+[Table("products")]
+public class Product
+{
+    [Id] // Marks this as the Surrogate Key (Pseudo Key)
+    [Column("id", DbType.Guid)]
+    public Guid Id { get; set; } = Uuid7Optimized.NewUuid7();
+
+    [PrimaryKey] // Marks this as the Business/Natural Key
+    [Column("sku", DbType.String, 50)]
+    public string Sku { get; set; } = string.Empty;
+
+    [Column("name", DbType.String, 255)]
+    public string Name { get; set; } = string.Empty;
+
+    [Column("price", DbType.Decimal)]
+    public decimal Price { get; set; }
+
+    [Version] // Enables optimistic concurrency
+    [Column("version", DbType.Int32)]
+    public int Version { get; set; }
+
+    [CreatedOn] [Column("created_at", DbType.DateTime)]
+    public DateTime CreatedAt { get; set; }
+
+    [LastUpdatedOn] [Column("updated_at", DbType.DateTime)]
+    public DateTime UpdatedAt { get; set; }
+}
+</source>
+
+== 3. Dependency Injection Setup ==
+
+In 2.0, `DatabaseContext` and `TableGateway` are registered as **Singletons**. Use **Keyed Services** for your database provider factories.
+
+<source lang="csharp">
+// Program.cs
+var builder = WebApplication.CreateBuilder(args);
+
+// 1. Register the provider (e.g., PostgreSQL)
+builder.Services.AddKeyedSingleton<DbProviderFactory>(
+    SupportedDatabase.PostgreSql.ToString(), 
+    (sp, key) => Npgsql.NpgsqlFactory.Instance);
+
+// 2. Register the DatabaseContext
+builder.Services.AddSingleton<IDatabaseContext>(sp => {
+    var config = new DatabaseContextConfiguration {
+        ConnectionString = builder.Configuration.GetConnectionString("Default"),
+        ProviderName = SupportedDatabase.PostgreSql.ToString(),
+        DbMode = DbMode.Best // Auto-selects the best mode for your DB
+    };
+    var factory = sp.GetRequiredService<IDatabaseContextFactory>();
+    var providerFactory = sp.GetRequiredKeyedService<DbProviderFactory>(config.ProviderName);
+    return factory.Create(config, providerFactory);
+});
+
+// 3. Register the Gateway
+builder.Services.AddSingleton<ITableGateway<Product, Guid>, TableGateway<Product, Guid>>();
+
+var app = builder.Build();
+</source>
+
+== 4. Basic CRUD Operations ==
+
+Inject the `ITableGateway<Product, Guid>` into your services or controllers.
+
+<source lang="csharp">
+public class ProductService(ITableGateway<Product, Guid> gateway)
+{
+    public async ValueTask CreateProduct(Product product)
+    {
+        // 🚀 Create (Insert)
+        await gateway.CreateAsync(product);
+    }
+
+    public async ValueTask<Product?> GetProduct(Guid id)
+    {
+        // 🔍 Retrieve by [Id]
+        return await gateway.RetrieveOneAsync(id);
+    }
+
+    public async ValueTask UpdatePrice(Guid id, decimal newPrice)
+    {
+        var product = await gateway.RetrieveOneAsync(id);
+        if (product != null)
+        {
+            product.Price = newPrice;
+            // 📝 Update (with Version check)
+            await gateway.UpdateAsync(product);
+        }
+    }
+
+    public async ValueTask DeleteProduct(Guid id)
+    {
+        // 🗑️ Delete
+        await gateway.DeleteAsync(id);
+    }
+}
+</source>
+
+== 5. Transactions ==
+
+Use the portable `IsolationProfile` system to ensure consistent behavior across different databases.
+
+<source lang="csharp">
+public async ValueTask ProcessOrder(IDatabaseContext context, Product product)
+{
+    // Start a transaction with non-blocking read intent
+    await using var tx = await context.BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads);
+    
+    try {
+        var productGateway = new TableGateway<Product, Guid>(tx, auditResolver);
+        
+        product.Price += 10;
+        await productGateway.UpdateAsync(product);
+        
+        // Commit the transaction
+        await tx.CommitAsync();
+    }
+    catch {
+        // Automatically rolls back on disposal if CommitAsync wasn't called
+        throw;
+    }
+}
+</source>
+
+== Next Steps ==
+
+* **[[v2-Attributes-Reference|Attributes Reference]]**: Learn about JSON, Enums, and custom mapping.
+* **[[v2-Connection-Management-and-DbMode|Connection & DbMode]]**: Understand the "Open Late, Close Early" philosophy.
+* **[[v2-Diagnostics-and-Telemetry|Diagnostics & Telemetry]]**: Monitor your database performance in real-time.
+* **[[v2-Testing-with-FakeDb|Testing with FakeDb]]**: Write high-speed unit tests without a real database.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Transactions|Transactions & Isolation Profiles]]
+* [[v2-Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]

@@ -1,0 +1,88 @@
+= Audit Handling =
+
+The '''pengdows.crud''' library can automatically populate audit columns such as
+<code>CreatedBy</code>, <code>CreatedOn</code>, <code>LastUpdatedBy</code>, and
+<code>LastUpdatedOn</code>. These values come from an object implementing the
+<code>IAuditValueResolver</code> interface.
+
+== IAuditValueResolver ==
+The interface exposes a single method:
+<source lang="csharp">
+IAuditValues Resolve();
+</source>
+The returned <code>IAuditValues</code> contains the user identifier and the
+current UTC timestamp.
+
+== Example: StringAuditContextProvider ==
+Below is the testbed implementation. It provides a fixed user name for
+demonstration purposes.
+<source lang="csharp">
+using pengdows.crud;
+
+namespace testbed;
+
+public class StringAuditContextProvider
+    : IAuditValueResolver
+{
+    public string GetCurrentUserIdentifier()
+    {
+        return "testuser";
+    }
+
+    public IAuditValues Resolve()
+    {
+        var x = new AuditValues
+        {
+            UserId = GetCurrentUserIdentifier()
+        };
+        return x;
+    }
+}
+</source>
+
+== Registering the Provider ==
+Register your resolver with the dependency injection container and pass it to
+<code>EntityHelper</code> when creating instances. In the testbed project this is
+achieved with:
+<source lang="csharp">
+builder.Services.AddScoped<IAuditValueResolver, StringAuditContextProvider>();
+</source>
+
+== Example: OIDC/OAuth Web App ==
+For a real application you typically want the user identifier from the HTTP context after authentication has occurred. The resolver can obtain it from the current claims principal when using OpenID Connect or OAuth.
+<source lang="csharp">
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using pengdows.crud;
+
+public class OidcAuditContextProvider : IAuditValueResolver
+{
+    private readonly IHttpContextAccessor _accessor;
+
+    public OidcAuditContextProvider(IHttpContextAccessor accessor)
+    {
+        _accessor = accessor;
+    }
+
+    public IAuditValues Resolve()
+    {
+        var user = _accessor.HttpContext?.User;
+        var id = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "anonymous";
+        return new AuditValues { UserId = id };
+    }
+}
+</source>
+
+And register it alongside the authentication configuration:
+<source lang="csharp">
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IAuditValueResolver, OidcAuditContextProvider>();
+builder.Services.AddAuthentication().AddOpenIdConnect(...); // or AddJwtBearer
+</source>
+
+== Writing Custom Resolvers ==
+Implementations can obtain audit information from any source&mdash;HTTP context,
+thread principal, a custom service, etc. The library only requires an
+<code>IAuditValues</code> object, letting you adapt it to the needs of your
+application.
+

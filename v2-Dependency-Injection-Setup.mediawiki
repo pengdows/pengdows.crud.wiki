@@ -1,0 +1,119 @@
+= Dependency Injection Setup =
+
+pengdows.crud 2.0 is designed for modern .NET 8+ applications, leveraging **Singletons** and **Keyed Services** to achieve maximum performance and resource efficiency.
+
+== Core Lifecycle Rules ==
+
+The most important change in 2.0 is the lifecycle of the core components:
+
+* '''DatabaseContext: Singleton''' — Acts as a long-lived execution coordinator. Register one per connection string.
+* '''TableGateway: Singleton''' — Stateless and thread-safe. Caches compiled IL accessors for the lifetime of the application.
+* '''IAuditValueResolver: Scoped/Singleton''' — Usually Scoped for web apps (to access `HttpContext`) or Singleton for background services.
+
+== Basic ASP.NET Core Setup ==
+
+To get started, register your database provider and the context in `Program.cs`.
+
+<source lang="csharp">
+var builder = WebApplication.CreateBuilder(args);
+
+// 1. Register the provider factory (Npgsql, SqlClient, etc.)
+builder.Services.AddKeyedSingleton<DbProviderFactory>(
+    SupportedDatabase.PostgreSql.ToString(), 
+    (sp, key) => Npgsql.NpgsqlFactory.Instance);
+
+// 2. Register the DatabaseContext as a Singleton
+builder.Services.AddSingleton<IDatabaseContext>(sp => {
+    var config = new DatabaseContextConfiguration {
+        ConnectionString = builder.Configuration.GetConnectionString("Default"),
+        ProviderName = SupportedDatabase.PostgreSql.ToString(),
+        DbMode = DbMode.Best
+    };
+    // Use the factory to resolve the context
+    var factory = sp.GetRequiredService<IDatabaseContextFactory>();
+    var providerFactory = sp.GetRequiredKeyedService<DbProviderFactory>(config.ProviderName);
+    return factory.Create(config, providerFactory);
+});
+
+// 3. Register your Gateways as Singletons
+builder.Services.AddSingleton<ITableGateway<User, long>, TableGateway<User, long>>();
+</source>
+
+== Using DbDataSource (Recommended) ==
+
+If your provider supports `DbDataSource` (like `NpgsqlDataSource`), it is the recommended way to register your connection source for better performance and shared state.
+
+<source lang="csharp">
+builder.Services.AddSingleton(sp => new NpgsqlDataSourceBuilder(connString).Build());
+
+builder.Services.AddSingleton<IDatabaseContext>(sp => {
+    var dataSource = sp.GetRequiredService<NpgsqlDataSource>();
+    return new DatabaseContext(dataSource);
+});
+</source>
+
+== Auditing and Security Context ==
+
+For web applications, the `IAuditValueResolver` should be registered as **Scoped** to ensure it has access to the current request's user.
+
+<source lang="csharp">
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IAuditValueResolver, MyWebAuditResolver>();
+
+// Note: Even though TableGateway is a Singleton, it resolves the 
+// Scoped IAuditValueResolver correctly at the moment of execution.
+builder.Services.AddSingleton<ITableGateway<Order, long>, TableGateway<Order, long>>();
+</source>
+
+== Multi-Tenancy Setup ==
+
+2.0 uses the `ITenantContextRegistry` to manage physical database separation per tenant.
+
+<source lang="csharp">
+// 1. Register multiple provider factories
+builder.Services.AddKeyedSingleton<DbProviderFactory>("PostgreSql", (sp, key) => NpgsqlFactory.Instance);
+builder.Services.AddKeyedSingleton<DbProviderFactory>("SqlServer", (sp, key) => SqlClientFactory.Instance);
+
+// 2. Register the tenant resolver and registry
+builder.Services.AddSingleton<ITenantConnectionResolver, MyTenantResolver>();
+builder.Services.AddSingleton<ITenantContextRegistry, TenantContextRegistry>();
+
+// 3. Usage in a service
+public class MyService(ITenantContextRegistry tenancy) {
+    public async Task DoWork(string tenantId) {
+        var ctx = tenancy.GetContext(tenantId);
+        var gateway = new TableGateway<User, long>(ctx, audit);
+        // ...
+    }
+}
+</source>
+
+== Testing Configuration ==
+
+For unit tests, replace the real `DbProviderFactory` with `fakeDbFactory`.
+
+<source lang="csharp">
+public void SetupTests(IServiceCollection services) {
+    // Use FakeDb for testing
+    var fakeFactory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+    services.AddKeyedSingleton<DbProviderFactory>("PostgreSql", (sp, key) => fakeFactory);
+    
+    services.AddSingleton<IDatabaseContext>(sp => {
+        var config = new DatabaseContextConfiguration { ... };
+        return new DatabaseContext(config, fakeFactory);
+    });
+}
+</source>
+
+== Why the Singleton Change? ==
+
+In 1.0, `EntityHelper` was often registered as Scoped. In 2.0, moving to **Singleton** for `TableGateway` provides several benefits:
+* **Memory Efficiency:** Compiled IL delegates and mapping metadata are only created once per application.
+* **Warm-up Speed:** The "first-call penalty" only happens once.
+* **Thread Safety:** `TableGateway` is designed to be fully thread-safe, making it perfect for high-concurrency environments.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
+* [[v2-Multi-Tenancy|Multi-Tenancy]]
+* [[v2-Testing-with-FakeDb|Testing with FakeDb]]

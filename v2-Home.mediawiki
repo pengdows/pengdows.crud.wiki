@@ -1,0 +1,54 @@
+= Welcome to pengdows.crud 2.0 =
+
+''pengdows.crud'' 2.0 is a high-performance, SQL-first data access framework for .NET 8+. It is designed for developers who want full control over their SQL while benefiting from expert-level, built-in solutions to complex data access problems.
+
+== The "Expert in a Box" Philosophy ==
+
+`pengdows.crud` isn't just a micro-ORM; it's an opinionated framework that guides you toward robust architectural patterns. It provides "Prego features" — built-in solutions for:
+
+* **Portable Upsert:** Native `MERGE`, `ON CONFLICT`, etc., handled automatically via dialects.
+* **Intelligent Connection Management:** Adaptive strategies (`DbMode`) to prevent pool exhaustion and handle SQLite concurrency safely.
+* **Advanced Type System:** Extensible coercion for JSON, spatial data, arrays, and custom domain types.
+* **Production-Ready Audit Handling:** Automatic population of audit columns with UTC normalization.
+
+== Key Features in 2.0 ==
+
+* **Modernized API:** [[v2-TableGateway|TableGateway<TEntity, TId>]] provides a clean, 3-tier API (Build, Load, Convenience).
+* **Intelligent Dialect System:** Portable transactions, prepared statement handling, and stored procedure wrapping across different DB vendors.
+* **UUIDv7 Optimized:** RFC 9562-compliant, time-ordered, index-friendly surrogate keys.
+* **Reduced Allocations:** Extensive use of `ValueTask` for high-performance execution.
+* **Multi-Tenancy:** Physical database separation via `ITenantContextRegistry`.
+* **Deep Metrics:** Integrated tracking for connections, contention, and command timings.
+
+== Supported Databases ==
+
+''pengdows.crud'' 2.0 requires a modern .NET 8+ ADO.NET provider. Fully tested and tuned databases include:
+
+* '''SQL Server'''
+* '''PostgreSQL''' (including TimescaleDB)
+* '''Oracle'''
+* '''MySQL / MariaDB'''
+* '''SQLite'''
+* '''Firebird'''
+* '''CockroachDB'''
+* '''DuckDB'''
+* '''Snowflake'''
+
+== Core Invariants ==
+
+1. **`DatabaseContext` is Singleton** — one per connection string.
+2. **`TableGateway` is Singleton** — stateless and caches compiled accessors.
+3. **Open Late, Close Early** — connections are acquired only when needed and released immediately.
+4. **No `TransactionScope`** — use `context.BeginTransaction()` for reliable connection pinning.
+5. **Always UTC** — all timestamps are normalized to UTC at the framework level.
+
+== Where to Go Next ==
+
+* [[v2-TableGateway|TableGateway]] — The core CRUD abstraction.
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]] — Adaptive connection strategies.
+* [[v2-Dialects|Dialects & Portability]] — How pengdows.crud handles database quirks.
+* [[v2-Transactions|Transactions]] — Safe, portable transaction management.
+* [[v2-Type-System|Advanced Type System]] — Working with JSON, enums, and custom types.
+* [[v2-Audit-Handling|Audit Handling]] — Automatic tracking of who and when.
+* [[v2-Multi-Tenancy|Multi-Tenancy]] — Database-per-tenant implementation.
+* [[v2-Testing-with-FakeDb|Testing with FakeDb]] — Fast, isolated unit tests.

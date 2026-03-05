@@ -1,0 +1,115 @@
+= Oracle: Changes to Default Behavior =
+
+pengdows.crud applies specific session-level settings to ensure Oracle Database behaves consistently with SQL standards and provides optimal data handling compatibility.
+
+== Session Settings Injected ==
+
+<source lang="csharp">
+ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD';
+</source>
+
+This session setting is injected automatically when a connection is opened. It ensures:
+
+{| class="wikitable"
+! Setting
+! Purpose
+! Default Behavior Without Setting
+|-
+| <code>NLS_DATE_FORMAT = 'YYYY-MM-DD'</code>
+| Standardizes date formatting across all operations
+| Oracle uses installation-specific or user-specific date formats, causing unpredictable behavior when inserting or retrieving dates
+|}
+
+== Implications for Developers ==
+
+* Date values are consistently formatted in ISO 8601 standard format (YYYY-MM-DD)
+* Eliminates date parsing ambiguity that can cause silent data corruption or runtime errors
+* Ensures predictable behavior across different Oracle installations, regions, and user sessions
+* Improves portability when migrating data or queries between Oracle and other database systems
+
+== Oracle-Specific Behaviors ==
+
+Oracle has several unique characteristics that pengdows.crud handles automatically:
+
+=== NUMBER Type Coercion ===
+Oracle's NUMBER type is automatically mapped to appropriate .NET types based on precision and scale:
+* Whole numbers → <code>int</code>, <code>long</code>, or <code>decimal</code>
+* Decimal numbers → <code>decimal</code> or <code>double</code>
+* Large precision numbers → <code>decimal</code>
+
+=== Stored Procedure Call Syntax ===
+Oracle uses non-standard stored procedure syntax that pengdows.crud handles automatically:
+
+<source lang="csharp">
+-- Other databases
+CALL procedure_name(param1, param2)
+
+-- Oracle (handled automatically)
+BEGIN procedure_name(:param1, :param2); END;
+</source>
+
+== Version-Specific Features ==
+
+Oracle's feature support varies by version. pengdows.crud automatically detects and enables features based on your Oracle version:
+
+{| class="wikitable"
+! Feature
+! Minimum Version
+! Notes
+|-
+| JSON Types
+| Oracle 12c+
+| Native JSON column support with validation and path operators
+|-
+| MERGE Statement
+| Oracle 9i+
+| Full SQL standard MERGE support (enabled for all supported versions)
+|-
+| Window Functions
+| Oracle 8.1.6+
+| Advanced analytical SQL capabilities (enabled for all supported versions)
+|-
+| Common Table Expressions (CTEs)
+| Oracle 9i R2+
+| Recursive and non-recursive WITH clauses (enabled for all supported versions)
+|}
+
+== Parameter Syntax ==
+
+Oracle uses <code>:parameter</code> syntax for named parameters:
+
+<source lang="csharp">
+SELECT * FROM users WHERE user_id = :userId AND status = :userStatus
+</source>
+
+== SQL Standard Compliance ==
+
+Oracle has strong SQL standard compliance that has improved significantly over versions:
+
+* **Oracle 21c+**: SQL:2016 compliance with advanced features
+* **Oracle 19c+**: SQL:2016 compliance with most modern SQL features  
+* **Oracle 18c+**: SQL:2011 compliance with window functions and enhanced features
+* **Oracle 12c+**: SQL:2008 compliance with JSON support and improved standards adherence
+* **Oracle 11g+**: SQL:2003 compliance with solid enterprise features
+
+== Enterprise Features ==
+
+Oracle provides several enterprise-grade features that pengdows.crud leverages:
+
+* **MERGE Statement**: Full upsert support with complex matching conditions
+* **Advanced Analytics**: Window functions, statistical functions, and data mining capabilities
+* **Partitioning**: Automatic support for partitioned tables and indexes
+* **Flashback**: Time-based queries and data recovery (when enabled by DBA)
+
+== Connection and Transaction Behavior ==
+
+* Oracle connections are expensive to create - consider using [[v1-Connection Management and DbMode#Standard|Standard]] or [[v1-Connection Management and DbMode#KeepAlive|KeepAlive]] modes
+* Oracle enforces strong ACID compliance by default
+* Long-running transactions should be avoided to prevent blocking and lock escalation
+* Oracle's default isolation level (READ COMMITTED) works well with pengdows.crud
+
+== Related Documentation ==
+
+* [[v1-Supported Databases]] - Full database compatibility matrix  
+* [[v1-Connection Management and DbMode]] - Optimal connection strategies for Oracle
+* [https://docs.oracle.com/en/database/ Oracle Database Documentation]

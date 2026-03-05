@@ -1,0 +1,76 @@
+= Advanced Type System =
+
+pengdows.crud 2.0 features a high-performance, extensible type system designed to handle complex database types like JSON, spatial data, arrays, and custom domain types while maintaining maximum performance and low allocations.
+
+== Core Philosophy ==
+
+The type system is built on the `AdvancedTypeRegistry`, which serves as a central clearinghouse for mapping C# types to database-specific representations. It eliminates the "magic" of traditional ORMs by making type coercion explicit, deterministic, and dialect-aware.
+
+== Key Features ==
+
+* **High Performance:** Uses cached IL delegates and thread-safe registries to avoid reflection on the hot path.
+* **Dialect Aware:** Automatically maps a single C# type (like `JsonDocument`) to the correct native type for each provider (e.g., `JSONB` for Postgres, `NVARCHAR(MAX)` for SQL Server).
+* **Extensible:** Developers can register custom converters for domain-specific types.
+* **Low Allocation:** Optimized to use `ValueTask` and pooled objects to reduce GC pressure during high-throughput operations.
+
+== Supported Advanced Types ==
+
+The following types are supported out-of-the-box across all relevant dialects:
+
+=== 1. JSON Support ===
+Use `JsonDocument` or any POCO marked with the `[Json]` attribute.
+* **PostgreSQL:** Uses native `JSONB` for efficient indexing and querying.
+* **SQL Server:** Uses `NVARCHAR(MAX)` with `ISJSON` constraints.
+* **MySQL / MariaDB:** Uses the native `JSON` type.
+
+=== 2. Spatial Data ===
+Native support for `Geometry` and `Geography` types.
+* **SQL Server:** Maps to the official `Microsoft.SqlServer.Types` library.
+* **PostgreSQL:** Maps to `PostGIS` via WKB (Well-Known Binary) conversion.
+
+=== 3. Arrays and Ranges ===
+First-class support for PostgreSQL-specific advanced types:
+* **Arrays:** `int[]`, `string[]`, etc., map to native database arrays.
+* **Ranges:** Supports `int4range`, `numrange`, and `tsrange` via the `Range<T>` value object.
+
+=== 4. Network and Temporal Types ===
+* **Network:** Support for `inet`, `cidr`, and `macaddr` types.
+* **Intervals:** Supports PostgreSQL `interval` and Oracle `INTERVAL DAY TO SECOND`.
+
+== Working with Timestamps (The UTC Policy) ==
+
+pengdows.crud enforces a strict **UTC-only** policy for all temporal data to prevent the "timezone-drift" bugs common in distributed systems.
+
+* **DateTime:** Always treated as UTC.
+* **DateTimeOffset:** Normalized to UTC before being sent to the database.
+* **Precision:** Dialects automatically handle precision quirks (e.g., ensuring `DATETIME2(6)` in SQL Server to match .NET's 7-digit tick precision).
+
+== Registering Custom Types ==
+
+You can extend the system by registering your own mappings in the `AdvancedTypeRegistry.Shared` instance during application startup.
+
+<source lang="csharp">
+// Register a custom value object (e.g., an Email address)
+AdvancedTypeRegistry.Shared.RegisterMapping<EmailAddress>(SupportedDatabase.PostgreSql, new ProviderTypeMapping
+{
+    DbType = DbType.String,
+    ConfigureParameter = (param, value) => {
+        param.DbType = DbType.String;
+        param.Size = 255;
+    }
+});
+
+// Register a converter for complex transformations
+AdvancedTypeRegistry.Shared.RegisterConverter(new MyCustomTypeConverter());
+</source>
+
+== Best Practices ==
+
+* **Prefer JSON over XML:** pengdows.crud is optimized for JSON-first modern architectures.
+* **Use Value Objects:** Wrap primitive types (like IDs or Emails) in C# records and register them in the `AdvancedTypeRegistry` for stronger domain modeling.
+* **Trust the UTC Policy:** Don't try to store local times; the framework will normalize them to UTC to ensure data integrity.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Dialects|Dialects & Portability]]
+* [[v2-Audit-Handling|Audit Handling]]

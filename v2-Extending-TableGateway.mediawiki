@@ -1,0 +1,132 @@
+= Extending TableGateway<TEntity, TId> =
+
+`TableGateway` provides the core CRUD functionality, but real-world applications often require custom queries, complex joins, and domain-specific operations. This page shows how to extend `TableGateway` to create reusable, high-performance data access patterns in pengdows.crud 2.0.
+
+== The Recommended Pattern: Inheritance ==
+
+The most powerful way to add custom functionality is to inherit from `TableGateway`. This gives you direct access to the 3-tier API and the underlying `DatabaseContext`.
+
+=== Basic Extension ===
+
+<source lang="csharp">
+public interface IUserGateway : ITableGateway<User, Guid>
+{
+    ValueTask<User?> FindByEmailAsync(string email);
+    ValueTask<List<User>> FindRecentActiveUsersAsync(int days);
+}
+
+public class UserGateway : TableGateway<User, Guid>, IUserGateway
+{
+    public UserGateway(IDatabaseContext context, IAuditValueResolver resolver) 
+        : base(context, resolver) { }
+
+    public async ValueTask<User?> FindByEmailAsync(string email)
+    {
+        // Use Tier 1: Build a base SELECT query
+        var sc = BuildBaseRetrieve("u");
+        
+        // Add custom WHERE clause
+        sc.Query.Append(" WHERE ");
+        sc.Query.Append(sc.WrapObjectName("u.email"));
+        sc.Query.Append(" = ");
+        
+        // Use Tier 1: Add a parameterized value
+        var p = sc.AddParameterWithValue("email", DbType.String, email.ToLowerInvariant());
+        sc.Query.Append(sc.MakeParameterName(p));
+        
+        // Use Tier 2: Load the result
+        return await LoadSingleAsync(sc);
+    }
+
+    public async ValueTask<List<User>> FindRecentActiveUsersAsync(int days = 30)
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-days);
+        var sc = BuildBaseRetrieve("u");
+        
+        sc.Query.Append(" WHERE ");
+        sc.Query.Append(sc.WrapObjectName("u.is_active"));
+        sc.Query.Append(" = 1 AND ");
+        sc.Query.Append(sc.WrapObjectName("u.created_at"));
+        sc.Query.Append(" >= ");
+        sc.Query.Append(sc.MakeParameterName(sc.AddParameterWithValue("cutoff", DbType.DateTime, cutoff)));
+        
+        return await LoadListAsync(sc);
+    }
+}
+</source>
+
+== Complex Queries with Joins ==
+
+When you need to join multiple tables, you can use the `Context` directly to create a custom `ISqlContainer`.
+
+<source lang="csharp">
+public async ValueTask<List<OrderSummary>> GetUserOrderSummaries(Guid userId)
+{
+    var sc = Context.CreateSqlContainer();
+    
+    // Use WrapObjectName for portability across SQL Server/Postgres/Oracle
+    sc.Query.Append($@"
+        SELECT 
+            {sc.WrapObjectName("o.id")},
+            {sc.WrapObjectName("o.order_date")},
+            SUM({sc.WrapObjectName("li.price")}) as total
+        FROM {WrappedTableName} o
+        JOIN {sc.WrapObjectName("order_items")} li ON {sc.WrapObjectName("o.id")} = {sc.WrapObjectName("li.order_id")}
+        WHERE {sc.WrapObjectName("o.user_id")} = {sc.MakeParameterName(sc.AddParameterWithValue("uid", DbType.Guid, userId))}
+        GROUP BY {sc.WrapObjectName("o.id")}, {sc.WrapObjectName("o.order_date")}
+    ");
+
+    var results = new List<OrderSummary>();
+    await using var reader = await LoadStreamAsync(sc).GetAsyncEnumerator();
+    // ... custom hydration logic ...
+    return results;
+}
+</source>
+
+== The Decorator Pattern (Caching/Logging) ==
+
+Because 2.0 uses interfaces (`ITableGateway`), you can easily wrap your gateways in decorators to add cross-cutting concerns like caching.
+
+<source lang="csharp">
+public class CachedUserGateway(IUserGateway inner, IMemoryCache cache) : IUserGateway
+{
+    public async ValueTask<User?> RetrieveOneAsync(Guid id)
+    {
+        return await cache.GetOrCreateAsync($"user:{id}", _ => inner.RetrieveOneAsync(id));
+    }
+
+    // Delegate other methods to inner...
+    public ValueTask<int> UpdateAsync(User entity) => inner.UpdateAsync(entity);
+    // ...
+}
+</source>
+
+== Dependency Injection Registration ==
+
+Always register your custom gateways as **Singletons**.
+
+<source lang="csharp">
+builder.Services.AddSingleton<IUserGateway, UserGateway>();
+
+// If using decorators:
+builder.Services.AddSingleton<UserGateway>(); // Register the concrete type
+builder.Services.AddSingleton<IUserGateway>(sp => {
+    var concrete = sp.GetRequiredService<UserGateway>();
+    var cache = sp.GetRequiredService<IMemoryCache>();
+    return new CachedUserGateway(concrete, cache);
+});
+</source>
+
+== Best Practices ==
+
+* **Inherit from `TableGateway`:** This is the most efficient way to access the metadata and builder methods of the framework.
+* **Use the 3 Tiers:** Prefer building an `ISqlContainer` (Tier 1) and then loading it (Tier 2) to keep your logic clean and testable.
+* **Portable SQL:** Always use `sc.WrapObjectName()` and `sc.MakeParameterName()` to ensure your custom queries work across different database providers.
+* **Return `ValueTask`:** Align with the framework's performance goals by using `ValueTask` for all async operations.
+* **Stay Stateless:** Ensure your extended gateway remains stateless so it can be safely used as a Singleton.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Dependency-Injection-Setup|Dependency Injection Setup]]
+* [[v2-Dialects|Dialects & Portability]]
+* [[v2-Testing-with-FakeDb|Testing with FakeDb]]

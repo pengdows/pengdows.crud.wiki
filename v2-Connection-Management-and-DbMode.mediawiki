@@ -1,0 +1,68 @@
+= Connection Management and DbMode =
+
+In pengdows.crud 2.0, connection management has been modernized to act as a **singleton execution coordinator**. The framework handles the complexities of connection lifecycles, pooling, and database-specific concurrency constraints automatically.
+
+== The "Open Late, Close Early" Philosophy ==
+
+To maximize performance and scalability, pengdows.crud adheres to a strict resource management strategy:
+* **Open Late:** Connections are acquired from the pool only at the exact moment of execution.
+* **Close Early:** Connections are released back to the pool immediately after the operation (or when an `ITrackedReader` is disposed).
+* **Pinned Transactions:** When a transaction is started via `context.BeginTransaction()`, the connection is pinned to that transaction until it is committed or rolled back.
+
+== DbMode: Intelligent Concurrency Control ==
+
+`DbMode` defines how a `DatabaseContext` manages its connections. While 1.0 used pinned connections for several modes, 2.0 introduces the **Pool Governor** for more flexible and robust management.
+
+=== The DbMode Enum ===
+
+{| class="wikitable"
+! Mode !! Value !! Description !! Best For
+|-
+| `Standard` | 0 | Each operation gets a fresh connection from the pool. | **Production default** for SQL Server, PostgreSQL, etc.
+|-
+| `KeepAlive` | 1 | Keeps a "sentinel" connection open to prevent database unload. | SQL Server LocalDB.
+|-
+| `SingleWriter` | 2 | **New in 2.0:** Uses a turnstile governor to serialize write tasks while allowing concurrent readers. | File-based SQLite, DuckDB.
+|-
+| `SingleConnection` | 4 | All operations are serialized through one persistent connection. | SQLite `:memory:` databases, Unit Testing.
+|-
+| `Best` | 15 | **Recommended:** Automatically selects the optimal mode based on the connection string. | Most scenarios.
+|}
+
+== Key 2.0 Features ==
+
+=== 1. The Pool Governor (Turnstile Fairness) ===
+In `SingleWriter` mode (common for SQLite), pengdows.crud 2.0 no longer pins a physical write connection. Instead, it uses a **Pool Governor** with a "turnstile."
+* **Writers:** Acquire a write slot (limited to 1) and hold the turnstile, ensuring they aren't displaced by a flood of readers.
+* **Readers:** Briefly touch the turnstile to check for active writers, then proceed concurrently using ephemeral connections.
+This prevents `SQLITE_BUSY` errors while maintaining high read throughput.
+
+=== 2. DbDataSource Support ===
+2.0 introduces first-class support for `DbDataSource` (e.g., `NpgsqlDataSource`). When a `DbDataSource` is provided or detected, the framework leverages it for:
+* **Better Performance:** Shared prepared statement caching.
+* **Efficiency:** Improved connection creation and management compared to the traditional `DbProviderFactory`.
+
+=== 3. Read/Write Sourcing ===
+You can now provide a dedicated `ReadOnlyConnectionString` in the `DatabaseContextConfiguration`. If provided:
+* **Reads:** Use the read-only connection (e.g., a read replica).
+* **Writes:** Use the primary connection string.
+The framework automatically applies appropriate suffixes (like `-ro` and `-rw`) to `Application Name` for easier database server monitoring.
+
+== Concurrency & Thread Safety ==
+
+`DatabaseContext` is fully thread-safe and should be registered as a **Singleton** per connection string. 
+* In `Standard` mode, multiple threads can execute operations in parallel using different connections from the pool.
+* In `SingleConnection` mode, operations are automatically serialized via internal locking.
+
+== Best Practices ==
+
+* **Always use `DbMode.Best`:** Let the framework decide based on the database type. It correctly handles the nuances of `:memory:` vs file-based SQLite.
+* **Singleton Lifecycle:** Never create a `DatabaseContext` per request. It is designed to be a long-lived coordinator.
+* **Dispose `ITrackedReader`:** If you use methods that return a reader, ensure it is disposed (usually via `await using`) to release the connection lease immediately.
+* **Avoid `TransactionScope`:** Always use `context.BeginTransaction()`. pengdows.crud 2.0 is incompatible with `TransactionScope` because it interferes with the "Open Late, Close Early" architecture.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Transactions|Transactions]]
+* [[v2-Dialects|Dialects & Portability]]
+* [[v2-Testing-with-FakeDb|Testing with FakeDb]]

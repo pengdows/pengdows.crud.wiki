@@ -1,0 +1,84 @@
+= Transactions and Isolation Profiles =
+
+pengdows.crud 2.0 provides robust transaction support through a portable **Isolation Profile** system. This system allows you to define the *intent* of your transaction without worrying about the specific isolation level nuances of different database engines.
+
+== Creating a Transaction ==
+
+In 2.0, `BeginTransactionAsync` prefers an `IsolationProfile` instead of a raw `IsolationLevel`.
+
+<source lang="csharp">
+// Uses the default profile: SafeNonBlockingReads
+await using var tx = await context.BeginTransactionAsync();
+
+// Or specify an intent explicitly
+await using var tx = await context.BeginTransactionAsync(IsolationProfile.StrictConsistency);
+</source>
+
+== Intent-Based Isolation (The Portable Way) ==
+
+ADO.NET's `IsolationLevel` enum is inconsistent across databases. For example, `Snapshot` only exists in SQL Server, while `RepeatableRead` means different things in MySQL vs. PostgreSQL. 
+
+pengdows.crud solves this by mapping **Isolation Profiles** to the best available native level for your specific database.
+
+{| class="wikitable"
+! Profile !! Intent !! SQL Server !! PostgreSQL !! MySQL !! CockroachDB !! Snowflake
+|-
+| `SafeNonBlockingReads` | MVCC/Snapshot style. No dirty reads, no blocking. | `Snapshot` (if enabled) or `ReadCommitted` | `ReadCommitted` | `RepeatableRead` | `Serializable` | `ReadCommitted`
+|-
+| `StrictConsistency` | Fully isolated. Prevents phantoms. | `Serializable` | `Serializable` | `Serializable` | `Serializable` | `ReadCommitted` (Best available)
+|-
+| `FastWithRisks` | Dirty reads. Performance at the cost of correctness. | `ReadUncommitted` | `ReadCommitted` (No dirty reads) | `ReadUncommitted` | `Serializable` | `ReadCommitted`
+|}
+
+=== Why use Profiles? ===
+* **Snapshot Isolation:** In SQL Server, `SafeNonBlockingReads` automatically uses `Snapshot` isolation if the database is configured for it, preventing readers from blocking writers.
+* **Degradation Awareness:** If a database doesn't support a requested level (e.g., Snowflake only supports `ReadCommitted`), the framework automatically uses the safest available alternative.
+* **Future Proofing:** Your code remains portable even if you migrate from SQL Server to PostgreSQL or CockroachDB.
+
+== Transaction Lifecycle ==
+
+=== Committing and Rolling Back ===
+Transactions must be explicitly committed. If the `TransactionContext` is disposed (at the end of a `using` block) without a commit, it **automatically rolls back**.
+
+<source lang="csharp">
+await using var tx = await context.BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads);
+
+// Perform work...
+await gateway.UpdateAsync(entity);
+
+// Must call Commit to persist
+await tx.CommitAsync();
+</source>
+
+=== Savepoints ===
+For complex logic, you can use savepoints to roll back parts of a transaction:
+
+<source lang="csharp">
+await tx.SavepointAsync("before_risky_operation");
+try {
+    // ...
+} catch {
+    await tx.RollbackToSavepointAsync("before_risky_operation");
+}
+</source>
+
+== Execution Contexts ==
+
+When you have an active transaction, you should use the `TransactionContext` (the `tx` variable) to create your gateways or execute commands. This ensures they participate in the same transaction and share the same pinned connection.
+
+<source lang="csharp">
+// The gateway now uses the transaction's connection and isolation
+var gateway = new TableGateway<Order, long>(tx, auditResolver);
+</source>
+
+== Core Rules ==
+
+1. **Singleton Context:** Always start transactions from the singleton `DatabaseContext`.
+2. **No Nested Transactions:** Calling `BeginTransaction` on a context that is already in a transaction will throw an exception. Use Savepoints instead.
+3. **Open Late, Close Early:** The connection is pinned only for the duration of the transaction.
+4. **No `TransactionScope`:** Standard .NET `TransactionScope` is **not supported** as it bypasses the framework's connection management and pooling governors.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
+* [[v2-Dialects|Dialects & Portability]]
