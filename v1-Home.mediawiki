@@ -254,5 +254,4 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 * [[v1-Primary Keys and Pseudokeys]] — Schema design philosophy
 * [[v1-ExtendingEntityHelper|Extending EntityHelper<TEntity,TRowID>]] — Custom finders, reusable helpers
 * [[v1-Supported Databases]] — Compatibility matrix and caveats
-* [[v1-Security Practices]] 
-* [[v1-Diagnostics and Telemetry]]
+* [[v1-Security Practices]]

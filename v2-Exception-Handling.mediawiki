@@ -1,0 +1,191 @@
+= Exception Handling =
+
+pengdows.crud 2.0 translates raw provider exceptions (<code>DbException</code>) into a typed hierarchy rooted at <code>DatabaseException</code>. Every caught <code>DatabaseException</code> carries structured metadata alongside the standard <code>Message</code> and <code>InnerException</code>.
+
+This translation happens automatically inside every execution path (<code>ExecuteNonQueryAsync</code>, <code>ExecuteScalarRequiredAsync</code>, <code>ExecuteReaderAsync</code>, etc.). You never need to unwrap provider-specific exception types.
+
+== DatabaseException Base ==
+
+<code>DatabaseException</code> is abstract. All translated exceptions inherit from it and expose:
+
+{| class="wikitable"
+! Property !! Type !! Meaning
+|-
+| <code>Database</code> || <code>SupportedDatabase</code> || Which product raised the error (e.g., <code>SupportedDatabase.PostgreSql</code>)
+|-
+| <code>SqlState</code> || <code>string?</code> || 5-character SQLSTATE code; may be <code>null</code> for providers that do not surface it
+|-
+| <code>ErrorCode</code> || <code>int?</code> || Provider-specific integer error code
+|-
+| <code>ConstraintName</code> || <code>string?</code> || Constraint name, populated for constraint violation subtypes
+|-
+| <code>IsTransient</code> || <code>bool?</code> || Whether the error is safe to retry; <code>true</code> for deadlocks and timeouts
+|}
+
+== Exception Hierarchy ==
+
+<pre>
+System.Exception
+  ├─ DatabaseException  (abstract — pengdows.crud.exceptions)
+  │    ├─ DatabaseOperationException
+  │    │    ├─ ConcurrencyConflictException     ← optimistic lock ([Version] column) collision
+  │    │    ├─ CommandTimeoutException           ← IsTransient = true by default
+  │    │    ├─ ConnectionException               ← connection-level failures during a command
+  │    │    ├─ TransactionException              ← transaction commit/rollback failures
+  │    │    ├─ TransientWriteConflictException   ← IsTransient = true by default
+  │    │    │    ├─ DeadlockException            ← sealed
+  │    │    │    └─ SerializationConflictException ← sealed (serializable-isolation rollback)
+  │    │    └─ ConstraintViolationException      (abstract)
+  │    │         ├─ UniqueConstraintViolationException   ← sealed
+  │    │         ├─ ForeignKeyViolationException         ← sealed
+  │    │         ├─ NotNullViolationException            ← sealed
+  │    │         └─ CheckConstraintViolationException    ← sealed
+  │    ├─ DataMappingException    ← sealed; row→object hydration failed
+  │    └─ SqlGenerationException  ← sealed; SQL build failed (dialect or config error)
+  │
+  ├─ System.TimeoutException
+  │    ├─ ModeContentionException  ← sealed; SingleWriter/SingleConnection lock timeout
+  │    └─ PoolSaturatedException   ← sealed; internal connection pool exhausted
+  │
+  ├─ System.InvalidOperationException
+  │    └─ PoolForbiddenException   ← sealed; write pool accessed on a read-only context
+  │
+  ├─ System.NotSupportedException
+  │    └─ TransactionModeNotSupportedException  ← savepoints or read-only tx on unsupported dialect
+  │
+  └─ System.Exception (direct)
+       ├─ ConnectionFailedException  ← startup connection failure; carries Phase and Role properties
+       ├─ TooManyParametersException ← batch exceeds dialect's MaxParameterLimit
+       ├─ TooManyColumns             ← entity has more mapped columns than the dialect can handle
+       ├─ NoColumnsFoundException    ← entity has no mapped columns
+       ├─ InvalidValueException      ← unexpected value type or state during SQL generation
+       └─ PrimaryKeyOnRowIdColumns   ← [PrimaryKey] and [Id] placed on the same property
+</pre>
+
+== Catching Exceptions ==
+
+=== Catch by category ===
+
+<source lang="csharp">
+try
+{
+    await gateway.CreateAsync(entity);
+}
+catch (UniqueConstraintViolationException ex)
+{
+    // Duplicate key — constraint name is in ex.ConstraintName
+    logger.LogWarning("Duplicate: {Constraint} on {Db}", ex.ConstraintName, ex.Database);
+}
+catch (ConcurrencyConflictException)
+{
+    // [Version] column mismatch — another writer modified the row
+    throw new ApplicationException("Row was modified by another user. Please reload and retry.");
+}
+catch (TransientWriteConflictException ex) when (ex.IsTransient == true)
+{
+    // Deadlock or serialization failure — safe to retry
+    await RetryAsync(() => gateway.CreateAsync(entity));
+}
+catch (DatabaseException ex)
+{
+    // Catch-all for any translated database error
+    logger.LogError(ex, "Database error [{SqlState}] on {Db}", ex.SqlState, ex.Database);
+    throw;
+}
+</source>
+
+=== Constraint violations ===
+
+All four constraint subtypes share the same constructor shape. <code>ConstraintName</code> is populated when the provider exposes it:
+
+{| class="wikitable"
+! Exception !! Thrown when
+|-
+| <code>UniqueConstraintViolationException</code> || INSERT or UPDATE violates a UNIQUE or PRIMARY KEY constraint
+|-
+| <code>ForeignKeyViolationException</code> || INSERT, UPDATE, or DELETE violates a FOREIGN KEY constraint
+|-
+| <code>NotNullViolationException</code> || INSERT or UPDATE sets a NOT NULL column to NULL
+|-
+| <code>CheckConstraintViolationException</code> || INSERT or UPDATE violates a CHECK constraint
+|}
+
+=== Optimistic concurrency ===
+
+When an entity has a <code>[Version]</code> column, <code>UpdateAsync</code> appends <code>WHERE version = @currentVersion</code>. If zero rows are affected, <code>ConcurrencyConflictException</code> is thrown:
+
+<source lang="csharp">
+catch (ConcurrencyConflictException)
+{
+    // Reload the entity from the database and re-apply your changes
+}
+</source>
+
+=== Transient errors ===
+
+<code>TransientWriteConflictException</code>, <code>DeadlockException</code>, <code>SerializationConflictException</code>, and <code>CommandTimeoutException</code> all set <code>IsTransient = true</code>. Use this flag to build retry policies:
+
+<source lang="csharp">
+catch (DatabaseException ex) when (ex.IsTransient == true)
+{
+    // Safe to retry
+}
+</source>
+
+=== Pool and mode exceptions ===
+
+These are thrown by connection management infrastructure, not by query execution:
+
+{| class="wikitable"
+! Exception !! When thrown !! Key properties
+|-
+| <code>ModeContentionException</code> || <code>DbMode.SingleWriter</code> or <code>DbMode.SingleConnection</code> lock not acquired within <code>ModeLockTimeout</code> || <code>Mode</code>, <code>Snapshot.CurrentWaiters</code>, <code>Timeout</code>
+|-
+| <code>PoolSaturatedException</code> || Internal connection pool exhausted and wait timed out || <code>PoolLabel</code>, <code>Snapshot.InUse</code>, <code>Snapshot.MaxSlots</code>, <code>Timeout</code>
+|-
+| <code>PoolForbiddenException</code> || Write connection requested on a read-only <code>DatabaseContext</code> (<code>ReadWriteMode.ReadOnly</code>) || <code>PoolLabel</code>, <code>PoolKeyHash</code>
+|}
+
+=== Transaction mode ===
+
+<code>TransactionModeNotSupportedException</code> is thrown when requesting a feature the active dialect does not support — for example, savepoints on SQLite, or read-only transactions on MySQL:
+
+<source lang="csharp">
+catch (TransactionModeNotSupportedException ex)
+{
+    // Check dialect capabilities before using advanced transaction features:
+    // context.Dialect.SupportsSavepoints
+    // context.Dialect.SupportsReadOnlyTransactions
+}
+</source>
+
+=== Startup connection failure ===
+
+<code>ConnectionFailedException</code> is thrown during <code>DatabaseContext</code> initialization (not during query execution). It carries two diagnostic properties:
+
+{| class="wikitable"
+! Property !! Meaning
+|-
+| <code>Phase</code> || Initialization phase where the failure occurred (e.g., <code>"InitConnect"</code>, <code>"ReadOnlyValidation"</code>)
+|-
+| <code>Role</code> || Connection role that failed (e.g., <code>"ReadWrite"</code>, <code>"ReadOnly"</code>)
+|}
+
+== Provider Translation ==
+
+The library ships translators for:
+
+* PostgreSQL (SQLSTATE-based, full constraint classification)
+* SQL Server (error-number-based)
+* MySQL / MariaDB / Aurora MySQL (error-number-based)
+* SQLite (error-code-based)
+* Snowflake (SQLSTATE-based)
+* All others: fallback translator maps by SQLSTATE prefix
+
+Translators are registered automatically by dialect. If the active dialect has no translator, the raw <code>DbException</code> is wrapped in a <code>DatabaseOperationException</code> to preserve the original exception as <code>InnerException</code>.
+
+== Diagnosing Errors ==
+
+Use <code>IDatabaseContext.Metrics</code> and <code>MetricsUpdated</code> to track error rates over time without catching exceptions in hot paths. The metrics snapshot carries per-category error counts that correspond to the exception hierarchy.
+
+See [[v2-Diagnostics-and-Telemetry|Diagnostics and Telemetry]] for details.

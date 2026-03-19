@@ -1,0 +1,291 @@
+= Migrating from v1 to v2 =
+
+This page documents all breaking changes between pengdows.crud 1.0 and 2.0. Version 2.0 introduced a modernized public surface focused on interface-first design, stronger typing, and richer diagnostics.
+
+== Summary of Changes ==
+
+{| class="wikitable"
+! Category !! Impact
+|-
+| <code>IEntityHelper</code> renamed and split || High — all gateway types must be updated
+|-
+| <code>ISqlContainer</code> scalar API changed || Medium — three explicit methods replace one ambiguous one
+|-
+| <code>IDatabaseContext</code> property removals || Low-Medium — mostly internal/diagnostic properties
+|-
+| Exception hierarchy added || Additive — existing <code>catch (Exception)</code> still works; specific catches now possible
+|-
+| <code>BeginTransactionAsync</code> added || Additive — sync <code>BeginTransaction</code> retained
+|-
+| <code>CommitAsync</code> / <code>RollbackAsync</code> added || Additive — sync <code>Commit</code> / <code>Rollback</code> retained
+|-
+| <code>SupportedDatabase</code> enum expanded || Low — new values added; existing values unchanged
+|}
+
+== Breaking Changes ==
+
+=== IEntityHelper → ITableGateway + IPrimaryKeyTableGateway ===
+
+The most significant rename in 2.0. <code>IEntityHelper&lt;TEntity, TRowID&gt;</code> and its concrete class <code>EntityHelper&lt;TEntity, TRowID&gt;</code> are gone.
+
+'''v1:'''
+<source lang="csharp">
+public class OrderHelper : EntityHelper<Order, Guid>
+{
+    public OrderHelper(IDatabaseContext context, IAuditValueResolver resolver)
+        : base(context, resolver) { }
+}
+
+IEntityHelper<Order, Guid> helper = new OrderHelper(context, resolver);
+await helper.CreateAsync(order, context);
+</source>
+
+'''v2 — entity has [Id] column:'''
+<source lang="csharp">
+public class OrderGateway : TableGateway<Order, Guid>, IOrderGateway
+{
+    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver)
+        : base(context, resolver) { }
+}
+
+ITableGateway<Order, Guid> gateway = new OrderGateway(context, resolver);
+await gateway.CreateAsync(order);   // context parameter is gone
+</source>
+
+'''v2 — entity has only [PrimaryKey] columns (no [Id]):'''
+<source lang="csharp">
+public class OrderItemGateway : PrimaryKeyTableGateway<OrderItem>
+{
+    public OrderItemGateway(IDatabaseContext context) : base(context) { }
+}
+
+IPrimaryKeyTableGateway<OrderItem> gateway = new OrderItemGateway(context);
+await gateway.CreateAsync(item);
+</source>
+
+Choice guide:
+* Entity has an <code>[Id]</code> property → use <code>TableGateway&lt;TEntity, TRowID&gt;</code>
+* Entity has only <code>[PrimaryKey]</code> properties and no <code>[Id]</code> → use <code>PrimaryKeyTableGateway&lt;TEntity&gt;</code>
+
+See [[v2-Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]] for the full decision tree.
+
+=== CRUD method signatures: IDatabaseContext parameter removed ===
+
+In v1, all CRUD methods required an explicit <code>IDatabaseContext?</code> parameter. In v2, it is no longer part of the base convenience API (pass a <code>ITransactionContext</code> only when routing through a transaction).
+
+'''v1:'''
+<source lang="csharp">
+await helper.CreateAsync(entity, context);
+await helper.UpdateAsync(entity, context);
+await helper.DeleteAsync(id, context);
+</source>
+
+'''v2:'''
+<source lang="csharp">
+await gateway.CreateAsync(entity);
+await gateway.UpdateAsync(entity);
+await gateway.DeleteAsync(id);
+
+// With a transaction:
+await using var tx = await context.BeginTransactionAsync(...);
+await gateway.CreateAsync(entity, tx);
+await gateway.UpdateAsync(entity, tx);
+</source>
+
+=== ISqlContainer: ExecuteScalarAsync replaced by three explicit methods ===
+
+<code>ExecuteScalarAsync&lt;T&gt;</code> was ambiguous: it could not distinguish between "no rows returned" and "row returned with NULL value." In v2 it is replaced by three methods with unambiguous semantics.
+
+{| class="wikitable"
+! v1 !! v2 !! Behaviour
+|-
+| <code>ExecuteScalarAsync&lt;T&gt;()</code> || <code>ExecuteScalarRequiredAsync&lt;T&gt;()</code> || Throws <code>InvalidOperationException</code> if no rows or if value is DBNull and T is non-nullable
+|-
+| <code>ExecuteScalarAsync&lt;T&gt;()</code> || <code>ExecuteScalarOrNullAsync&lt;T&gt;()</code> || Returns <code>null</code> for both "no rows" and "DBNull value"
+|-
+| <code>ExecuteScalarAsync&lt;T&gt;()</code> || <code>TryExecuteScalarAsync&lt;T&gt;()</code> || Returns <code>ScalarResult&lt;T&gt;</code> — distinguishes <code>None</code> (no rows), <code>Null</code> (DBNull), and <code>Value</code>
+|}
+
+'''v1:'''
+<source lang="csharp">
+var count = await sc.ExecuteScalarAsync<int>();
+</source>
+
+'''v2 — when a result is required:'''
+<source lang="csharp">
+var count = await sc.ExecuteScalarRequiredAsync<int>();
+</source>
+
+'''v2 — when null is acceptable:'''
+<source lang="csharp">
+var name = await sc.ExecuteScalarOrNullAsync<string>();
+</source>
+
+'''v2 — when you need to distinguish no-row from null:'''
+<source lang="csharp">
+var result = await sc.TryExecuteScalarAsync<string>();
+if (result.Status == ScalarStatus.None)   { /* no rows */ }
+if (result.Status == ScalarStatus.Null)   { /* row returned, value was NULL */ }
+if (result.Status == ScalarStatus.Value)  { /* result.Value is valid */ }
+</source>
+
+All three methods also have overloads accepting <code>ExecutionType</code> and <code>CancellationToken</code>, matching the pattern of <code>ExecuteNonQueryAsync</code>.
+
+=== IDatabaseContext: removed properties ===
+
+{| class="wikitable"
+! v1 property !! v2 replacement !! Notes
+|-
+| <code>TypeMapRegistry</code> || (internal) || Auto-registration still works; explicit pre-registration is never required
+|-
+| <code>PrepareStatements</code> (bool) || <code>PrepareMode</code> (<code>CommandPrepareMode</code> enum) || Enum allows finer control: <code>Auto</code>, <code>Always</code>, <code>Never</code>
+|-
+| <code>ForceManualPrepare</code> (bool) || absorbed into <code>PrepareMode</code> || Set <code>PrepareMode = CommandPrepareMode.Always</code>
+|-
+| <code>DisablePrepare</code> (bool) || absorbed into <code>PrepareMode</code> || Set <code>PrepareMode = CommandPrepareMode.Never</code>
+|-
+| <code>SessionSettingsPreamble</code> (string property) || <code>GetBaseSessionSettings()</code> and <code>GetReadOnlySessionSettings()</code> methods || Split to distinguish read-only vs. read-write session config
+|-
+| <code>GetLock()</code> || (internal) || Connection locking is fully managed internally
+|-
+| <code>AssertIsWriteConnection()</code> || (internal) || Enforcement is handled inside execution paths
+|-
+| <code>AssertIsReadConnection()</code> || (internal) || Enforcement is handled inside execution paths
+|}
+
+=== ISqlContainer: removed members ===
+
+{| class="wikitable"
+! v1 member !! v2 status !! Notes
+|-
+| <code>CreateCommand(ITrackedConnection)</code> || Removed from public interface || Use <code>ExecuteNonQueryAsync</code> / <code>ExecuteReaderAsync</code> directly
+|}
+
+=== ITypeMapRegistry removed from public surface ===
+
+<code>ITypeMapRegistry</code> is no longer part of the public API. The registry is managed internally by <code>DatabaseContext</code>. Entity-to-table mapping is auto-built on first access and no explicit registration step is needed.
+
+=== ITransactionContext: sync Begin/Commit/Rollback retained; async added ===
+
+All synchronous methods are retained for backward compatibility. New async versions are added as the preferred path in async code:
+
+{| class="wikitable"
+! Added in v2 !! Notes
+|-
+| <code>BeginTransactionAsync(IsolationLevel?, ExecutionType, CancellationToken)</code> || Preferred over sync <code>BeginTransaction</code> in async code
+|-
+| <code>BeginTransactionAsync(IsolationProfile, ExecutionType, CancellationToken)</code> || Portable isolation profile, async
+|-
+| <code>CommitAsync(CancellationToken)</code> || Async commit; sync <code>Commit()</code> still works
+|-
+| <code>RollbackAsync(CancellationToken)</code> || Async rollback; sync <code>Rollback()</code> still works
+|-
+| <code>TransactionId</code> (Guid property) || New property on <code>ITransactionContext</code> for tracing
+|}
+
+'''v1 transaction pattern (still compiles in v2):'''
+<source lang="csharp">
+using var tx = context.BeginTransaction(IsolationProfile.StrictConsistency, ExecutionType.Write);
+try
+{
+    await gateway.CreateAsync(entity, tx);
+    tx.Commit();
+}
+catch
+{
+    tx.Rollback();
+    throw;
+}
+</source>
+
+'''v2 preferred async pattern:'''
+<source lang="csharp">
+await using var tx = await context.BeginTransactionAsync(IsolationProfile.StrictConsistency, ExecutionType.Write);
+try
+{
+    await gateway.CreateAsync(entity, tx);
+    await tx.CommitAsync();
+}
+catch
+{
+    await tx.RollbackAsync();
+    throw;
+}
+</source>
+
+=== SupportedDatabase enum: new values ===
+
+Five new values were added. Existing values are unchanged; any existing <code>switch</code> statements will still compile but should add cases for the new products if database-specific behavior matters:
+
+{| class="wikitable"
+! New value !! Notes
+|-
+| <code>YugabyteDb</code> || Postgres-compatible distributed SQL
+|-
+| <code>TiDb</code> || MySQL-compatible distributed SQL
+|-
+| <code>Snowflake</code> || Cloud data warehouse; requires opt-in environment variable in the integration test suite
+|-
+| <code>AuroraMySql</code> || AWS Aurora with MySQL compatibility; detected at runtime, delegates to MySQL dialect
+|-
+| <code>AuroraPostgreSql</code> || AWS Aurora with PostgreSQL compatibility; detected at runtime, delegates to PostgreSQL dialect
+|}
+
+== Additive Changes (No Migration Required) ==
+
+These are new additions in v2 that do not require any changes to existing code:
+
+=== New gateway methods ===
+
+* <code>BatchCreateAsync</code>, <code>BatchUpdateAsync</code>, <code>BatchUpsertAsync</code>, <code>BatchDeleteAsync</code> — chunked batch operations
+* <code>RetrieveStreamAsync</code> / <code>LoadStreamAsync</code> — <code>IAsyncEnumerable&lt;TEntity&gt;</code> streaming
+* <code>CountAllAsync</code>, <code>CountWhereAsync</code>, <code>CountWhereNullAsync</code>, <code>CountWhereEqualsAsync</code> — count helpers
+
+=== New ISqlContainer.Query type ===
+
+<code>ISqlContainer.Query</code> is now typed as <code>ISqlQueryBuilder</code> (instead of <code>StringBuilder</code>). <code>ISqlQueryBuilder</code> exposes the same <code>Append</code>, <code>AppendLine</code>, <code>AppendFormat</code>, <code>Replace</code>, <code>Clear</code>, and <code>ToString</code> overloads, so all existing code that calls <code>.Query.Append(...)</code> continues to compile unchanged.
+
+=== New IDatabaseContext properties ===
+
+{| class="wikitable"
+! Property !! Type !! Purpose
+|-
+| <code>RootId</code> || <code>Guid</code> || Tracing/instrumentation identifier for the context
+|-
+| <code>Name</code> || <code>string</code> || Human-readable label for diagnostics
+|-
+| <code>ModeLockTimeout</code> || <code>TimeSpan?</code> || Configures SingleWriter/SingleConnection lock timeout; <code>null</code> = wait indefinitely
+|-
+| <code>MaxOutputParameters</code> || <code>int</code> || Hard limit on output parameters per statement for this provider
+|-
+| <code>PeakOpenConnections</code> || <code>long</code> || Peak observed concurrent open connections (pool tuning aid)
+|-
+| <code>ReaderPlanCacheSize</code> || <code>int?</code> || Maximum cached reader plans per gateway instance
+|-
+| <code>SnapshotIsolationEnabled</code> || <code>bool</code> || Whether SQL Server snapshot isolation is enabled (SQL Server only)
+|-
+| <code>Metrics</code> || <code>DatabaseMetrics</code> || Snapshot of 36 connection/command/transaction metrics
+|-
+| <code>MetricsUpdated</code> || <code>event EventHandler&lt;DatabaseMetrics&gt;</code> || Fired after each metrics observation
+|-
+| <code>Dialect</code> || <code>ISqlDialect</code> || Direct access to the active SQL dialect
+|}
+
+=== New typed exception hierarchy ===
+
+See [[v2-Exception-Handling|Exception Handling]] for the complete exception tree and catch patterns.
+
+=== IAuditValues: TimestampOffset added ===
+
+<code>IAuditValues.TimestampOffset</code> (<code>DateTimeOffset?</code>) is a new property alongside the existing <code>UserId</code> and <code>UtcNow</code>. The existing <code>As&lt;T&gt;()</code> method is retained.
+
+== Namespace Notes ==
+
+All public interfaces and enums live in <code>pengdows.crud.abstractions</code>. Concrete classes remain in <code>pengdows.crud</code>. Code that previously depended directly on <code>EntityHelper&lt;,&gt;</code> should be updated to depend on <code>ITableGateway&lt;,&gt;</code> or <code>IPrimaryKeyTableGateway&lt;&gt;</code> from the abstractions package.
+
+== Package References ==
+
+No new NuGet packages are required for the v2 migration. The three packages remain:
+* <code>pengdows.crud</code> — core library
+* <code>pengdows.crud.abstractions</code> — interfaces and enums
+* <code>pengdows.crud.fakeDb</code> — test provider
