@@ -76,9 +76,9 @@ MySQL and MariaDB feature support varies by version. pengdows.crud automatically
 ! Notes
 |-
 | JSON Types
-| MySQL 5.7+
-| MariaDB 10.2+
-| Native JSON column support with validation and path operators
+| MySQL 5.x+ (dialect detection by major version)
+| Not enabled in MariaDB dialect
+| MySQL JSON support is detected by major version in the current 1.0 implementation; MariaDB dialect reports no native JSON type support
 |-
 | Window Functions
 | MySQL 8.0+
@@ -100,8 +100,8 @@ MySQL and MariaDB feature support varies by version. pengdows.crud automatically
 
 MySQL and MariaDB use a different upsert approach than PostgreSQL and SQLite:
 
-* **MySQL/MariaDB**: Uses <code>INSERT ... ON DUPLICATE KEY UPDATE</code> syntax
-* **Other databases**: Use <code>INSERT ... ON CONFLICT</code> or <code>MERGE</code> statements
+* '''MySQL/MariaDB''': Uses <code>INSERT ... ON DUPLICATE KEY UPDATE</code> syntax
+* '''Other databases''': Use <code>INSERT ... ON CONFLICT</code> or <code>MERGE</code> statements
 
 pengdows.crud automatically uses the appropriate syntax for each database.
 
@@ -118,14 +118,14 @@ SELECT * FROM users WHERE user_id = @userId AND status = @userStatus
 MySQL and MariaDB SQL standard compliance has improved significantly:
 
 === MySQL ===
-* **MySQL 8.0+**: SQL:2008 compliance with window functions, CTEs, and improved standards
-* **MySQL 5.7+**: SQL:2003 compliance with JSON support
-* **MySQL 5.6+**: SQL:99 compliance with basic modern features
+* '''MySQL 8.0+''': SQL:2008 compliance with window functions, CTEs, and improved standards
+* '''MySQL 5.x+''': SQL:99/SQL:2003-era feature envelope in dialect mapping
+* '''MySQL 5.6+''': SQL:99 compliance with basic modern features
 
 === MariaDB ===
-* **MariaDB 10.2+**: SQL:2008 compliance with window functions, CTEs, and JSON support
-* **MariaDB 10.0+**: SQL:2003 compliance with enhanced MySQL compatibility
-* **Earlier versions**: SQL:99 compliance
+* '''MariaDB 10.2+''': SQL:2008 compliance with window functions and CTEs
+* '''MariaDB 10.0+''': SQL:2003 compliance with enhanced MySQL compatibility
+* '''Earlier versions''': SQL:99 compliance
 
 == Known Compatibility Notes ==
 

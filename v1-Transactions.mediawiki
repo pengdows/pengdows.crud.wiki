@@ -7,28 +7,28 @@ pengdows.crud provides full transaction support via a dedicated [[v1-Transaction
 To create a transaction, request a [[v1-TransactionContext]] from an existing [[v1-DatabaseContext]]:
 
 <source lang="csharp">
-await using var tx = await context.BeginTransactionAsync();
+using var tx = context.BeginTransaction();
 
 </source>
 
-By default, this will use the minimum required isolation level:
-* `READ COMMITTED` for write operations
-* `REPEATABLE READ` for read-only connections
+By default, isolation is selected by intent:
+* Write transactions default to <code>READ COMMITTED</code> when supported (otherwise safest available supported level)
+* Read-only transactions use the isolation level mapped from <code>IsolationProfile.SafeNonBlockingReads</code> for the active provider
 
 You can optionally pass an explicit isolation level:
 
 
 <source lang="csharp">
-await using var tx = await context.BeginTransactionAsync(IsolationLevel.Serializable);
+using var tx = context.BeginTransaction(IsolationLevel.Serializable);
 
 </source>
 
 == Executing Commands in a Transaction ==
 
-Within a transaction, any `EntityHelper` or `SqlContainer` created from the `TransactionContext` will participate in the open transaction:
+Within a transaction, any <code>EntityHelper</code> or <code>SqlContainer</code> created from the <code>TransactionContext</code> will participate in the open transaction:
 
 <source lang="csharp">
-var helper = new EntityHelper<User, Guid>(tx, serviceProvider);
+var helper = new EntityHelper<User, Guid>(tx, auditValueResolver);
 await helper.CreateAsync(user);
 
 var sc = tx.CreateSqlContainer();
@@ -41,30 +41,30 @@ The connection will remain open for the duration of the transaction, and will no
 Transactions must be explicitly committed:
 
 <source lang="csharp">
-await tx.CommitAsync();
+tx.Commit();
 </source>
 
-If the `TransactionContext` is disposed without being committed, it will automatically roll back:
+If the <code>TransactionContext</code> is disposed without being committed, it will automatically roll back:
 
 <source lang="csharp">
-await using var tx = await context.BeginTransactionAsync();
+using var tx = context.BeginTransaction();
 // ... something fails or throws
 // No need to call Rollback explicitly
 </source>
 
 == Minimum Isolation Levels ==
 
-pengdows.crud enforces a minimum isolation level policy to ensure safe and repeatable behavior across databases:
+In 1.0, default isolation is chosen by execution intent plus provider capabilities:
 
-* `READ COMMITTED` is the lowest allowed for write transactions
-* `REPEATABLE READ` is enforced for read-only transactions
-* `CockroachDB` uses `SERIALIZABLE` always, and ignores the requested level
+* Write transactions default to <code>READ COMMITTED</code> when supported; otherwise <code>SERIALIZABLE</code>; otherwise the first supported level.
+* Read-only transactions default to the provider mapping for <code>IsolationProfile.SafeNonBlockingReads</code> (not a single global isolation level).
+* <code>CockroachDB</code> maps profiles to <code>SERIALIZABLE</code> and does not expose lower isolation levels.
 
 == Read/Write Mode Enforcement ==
 
 The context will throw an exception if you attempt to:
-* Run a `NonQuery` or `Scalar` on a read-only connection
-* Run a `Reader` on a write-only connection
+* Run a <code>NonQuery</code> or <code>Scalar</code> on a read-only connection
+* Run a <code>Reader</code> on a write-only connection
 
 This is enforced at the method level and exists to assist developers using CQRS or read replicas. It is not a security mechanism.
 
@@ -75,7 +75,7 @@ Nested <code>TransactionContext</code> creation is '''NOT supported'''. Attempti
 If you need nested transaction-like behavior, use savepoints instead:
 
 <source lang="csharp">
-await using var tx = context.BeginTransaction();
+using var tx = context.BeginTransaction();
 
 // Create savepoint
 await tx.SavepointAsync("before_update");
@@ -95,16 +95,16 @@ catch
 == Example ==
 
 <source lang="csharp">
-await using var tx = await context.BeginTransactionAsync();
+using var tx = context.BeginTransaction();
 try
 {
-    var userHelper = new EntityHelper<User, Guid>(tx, sp);
+    var userHelper = new EntityHelper<User, Guid>(tx, auditValueResolver);
     await userHelper.CreateAsync(newUser);
 
-    var logHelper = new EntityHelper<AuditLog, Guid>(tx, sp);
+    var logHelper = new EntityHelper<AuditLog, Guid>(tx, auditValueResolver);
     await logHelper.CreateAsync(newLog);
 
-    await tx.CommitAsync();
+    tx.Commit();
 }
 catch
 {

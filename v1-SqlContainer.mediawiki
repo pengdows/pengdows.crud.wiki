@@ -127,10 +127,10 @@ Wraps table or column names using the database's quote character.  This will spl
 
 <source lang="csharp">
 var name = sc.WrapObjectName("MyTable");
-//returns "MyTable" or [MyTable] or `MyTable` or similarly appropriate value 
+//returns "MyTable" or [MyTable] or <code>MyTable</code> or similarly appropriate value 
 
 var schemaAndName = sc.WrapObjectName("dbo.mytable");
-//returns "dbo"."mytable" or [dbo].[mytable] or `dbo`.`mytable` or similarly appropriate value 
+//returns "dbo"."mytable" or [dbo].[mytable] or <code>dbo</code>.<code>mytable</code> or similarly appropriate value 
 
 </source>
 
@@ -139,7 +139,7 @@ var schemaAndName = sc.WrapObjectName("dbo.mytable");
 <source lang="csharp">
 var sc = context.CreateSqlContainer();
 var p = context.CreateDbParameter("userId", DbType.Int32, 42);
-sc.AppendParameter(p);
+sc.AddParameter(p);
 sc.Query.Append("SELECT * FROM Users WHERE Id = ")
   .Append(context.MakeParameterName(p));
 

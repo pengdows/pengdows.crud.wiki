@@ -1,6 +1,6 @@
 = Quick Start Guide (2.0) =
 
-This guide will get you up and running with **pengdows.crud 2.0** in under 10 minutes. We'll cover entity mapping, dependency injection, and basic CRUD operations.
+This guide will get you up and running with '''pengdows.crud 2.0''' in under 10 minutes. We'll cover entity mapping, dependency injection, and basic CRUD operations.
 
 == 1. Installation ==
 
@@ -13,7 +13,7 @@ dotnet add package pengdows.crud.abstractions
 
 == 2. Define Your Entity ==
 
-pengdows.crud uses attributes to map your C# classes to database tables. We recommend using **UUIDv7** for primary keys as it provides time-ordered, globally unique identifiers that are index-friendly.
+pengdows.crud uses attributes to map your C# classes to database tables. We recommend using '''UUIDv7''' for primary keys as it provides time-ordered, globally unique identifiers that are index-friendly.
 
 <source lang="csharp">
 using System.Data;
@@ -51,7 +51,7 @@ public class Product
 
 == 3. Dependency Injection Setup ==
 
-In 2.0, `DatabaseContext` and `TableGateway` are registered as **Singletons**. Use **Keyed Services** for your database provider factories.
+In 2.0, <code>DatabaseContext</code> and <code>TableGateway</code> are registered as '''Singletons'''. Use '''Keyed Services''' for your database provider factories.
 
 <source lang="csharp">
 // Program.cs
@@ -82,7 +82,7 @@ var app = builder.Build();
 
 == 4. Basic CRUD Operations ==
 
-Inject the `ITableGateway<Product, Guid>` into your services or controllers.
+Inject the <code>ITableGateway<Product, Guid></code> into your services or controllers.
 
 <source lang="csharp">
 public class ProductService(ITableGateway<Product, Guid> gateway)
@@ -120,7 +120,7 @@ public class ProductService(ITableGateway<Product, Guid> gateway)
 
 == 5. Transactions ==
 
-Use the portable `IsolationProfile` system to ensure consistent behavior across different databases.
+Use the portable <code>IsolationProfile</code> system to ensure consistent behavior across different databases.
 
 <source lang="csharp">
 public async ValueTask ProcessOrder(IDatabaseContext context, Product product)
@@ -146,10 +146,10 @@ public async ValueTask ProcessOrder(IDatabaseContext context, Product product)
 
 == Next Steps ==
 
-* **[[v2-Attributes-Reference|Attributes Reference]]**: Learn about JSON, Enums, and custom mapping.
-* **[[v2-Connection-Management-and-DbMode|Connection & DbMode]]**: Understand the "Open Late, Close Early" philosophy.
-* **[[v2-Diagnostics-and-Telemetry|Diagnostics & Telemetry]]**: Monitor your database performance in real-time.
-* **[[v2-Testing-with-FakeDb|Testing with FakeDb]]**: Write high-speed unit tests without a real database.
+* '''[[v2-Attributes-Reference|Attributes Reference]]''': Learn about JSON, Enums, and custom mapping.
+* '''[[v2-Connection-Management-and-DbMode|Connection & DbMode]]''': Understand the "Open Late, Close Early" philosophy.
+* '''[[v2-Diagnostics-and-Telemetry|Diagnostics & Telemetry]]''': Monitor your database performance in real-time.
+* '''[[v2-Testing-with-FakeDb|Testing with FakeDb]]''': Write high-speed unit tests without a real database.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

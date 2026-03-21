@@ -1,10 +1,10 @@
 = Extending TableGateway<TEntity, TId> =
 
-`TableGateway` provides the core CRUD functionality, but real-world applications often require custom queries, complex joins, and domain-specific operations. This page shows how to extend `TableGateway` to create reusable, high-performance data access patterns in pengdows.crud 2.0.
+<code>TableGateway</code> provides the core CRUD functionality, but real-world applications often require custom queries, complex joins, and domain-specific operations. This page shows how to extend <code>TableGateway</code> to create reusable, high-performance data access patterns in pengdows.crud 2.0.
 
 == The Recommended Pattern: Inheritance ==
 
-The most powerful way to add custom functionality is to inherit from `TableGateway`. This gives you direct access to the 3-tier API and the underlying `DatabaseContext`.
+The most powerful way to add custom functionality is to inherit from <code>TableGateway</code>. This gives you direct access to the 3-tier API and the underlying <code>DatabaseContext</code>.
 
 === Basic Extension ===
 
@@ -57,7 +57,7 @@ public class UserGateway : TableGateway<User, Guid>, IUserGateway
 
 == Complex Queries with Joins ==
 
-When you need to join multiple tables, you can use the `Context` directly to create a custom `ISqlContainer`.
+When you need to join multiple tables, you can use the <code>Context</code> directly to create a custom <code>ISqlContainer</code>.
 
 <source lang="csharp">
 public async ValueTask<List<OrderSummary>> GetUserOrderSummaries(Guid userId)
@@ -85,7 +85,7 @@ public async ValueTask<List<OrderSummary>> GetUserOrderSummaries(Guid userId)
 
 == The Decorator Pattern (Caching/Logging) ==
 
-Because 2.0 uses interfaces (`ITableGateway`), you can easily wrap your gateways in decorators to add cross-cutting concerns like caching.
+Because 2.0 uses interfaces (<code>ITableGateway</code>), you can easily wrap your gateways in decorators to add cross-cutting concerns like caching.
 
 <source lang="csharp">
 public class CachedUserGateway(IUserGateway inner, IMemoryCache cache) : IUserGateway
@@ -103,7 +103,7 @@ public class CachedUserGateway(IUserGateway inner, IMemoryCache cache) : IUserGa
 
 == Dependency Injection Registration ==
 
-Always register your custom gateways as **Singletons**.
+Always register your custom gateways as '''Singletons'''.
 
 <source lang="csharp">
 builder.Services.AddSingleton<IUserGateway, UserGateway>();
@@ -119,11 +119,11 @@ builder.Services.AddSingleton<IUserGateway>(sp => {
 
 == Best Practices ==
 
-* **Inherit from `TableGateway`:** This is the most efficient way to access the metadata and builder methods of the framework.
-* **Use the 3 Tiers:** Prefer building an `ISqlContainer` (Tier 1) and then loading it (Tier 2) to keep your logic clean and testable.
-* **Portable SQL:** Always use `sc.WrapObjectName()` and `sc.MakeParameterName()` to ensure your custom queries work across different database providers.
-* **Return `ValueTask`:** Align with the framework's performance goals by using `ValueTask` for all async operations.
-* **Stay Stateless:** Ensure your extended gateway remains stateless so it can be safely used as a Singleton.
+* '''Inherit from <code>TableGateway</code>:''' This is the most efficient way to access the metadata and builder methods of the framework.
+* '''Use the 3 Tiers:''' Prefer building an <code>ISqlContainer</code> (Tier 1) and then loading it (Tier 2) to keep your logic clean and testable.
+* '''Portable SQL:''' Always use <code>sc.WrapObjectName()</code> and <code>sc.MakeParameterName()</code> to ensure your custom queries work across different database providers.
+* '''Return <code>ValueTask</code>:''' Align with the framework's performance goals by using <code>ValueTask</code> for all async operations.
+* '''Stay Stateless:''' Ensure your extended gateway remains stateless so it can be safely used as a Singleton.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

@@ -7,49 +7,49 @@
 The following databases are directly tested and optimized in 2.0:
 
 === SQL Server / Azure SQL / LocalDB ===
-* **Optimizations:** Uses native `MERGE` for upserts, optimized parameter handling, and support for `DbDataSource`.
-* **Legacy Support:** Automatically handles older versions while preferring modern syntax for Azure SQL.
-* **DbMode:** Use `KeepAlive` for LocalDB to prevent automatic database unload.
+* '''Optimizations:''' Uses native <code>MERGE</code> for upserts, optimized parameter handling, and support for <code>DbDataSource</code>.
+* '''Legacy Support:''' Automatically handles older versions while preferring modern syntax for Azure SQL.
+* '''DbMode:''' Use <code>KeepAlive</code> for LocalDB to prevent automatic database unload.
 
 === PostgreSQL / CockroachDB / YugabyteDB ===
-* **Optimizations:** First-class support for `NpgsqlDataSource`, native `JSONB`, arrays, and `INSERT ... ON CONFLICT`.
-* **Isolation:** Portable `SafeNonBlockingReads` maps to native snapshot behaviors.
-* **CockroachDB:** Explicitly optimized for serializable isolation and retry-safe logic.
+* '''Optimizations:''' First-class support for <code>NpgsqlDataSource</code>, native <code>JSONB</code>, arrays, and <code>INSERT ... ON CONFLICT</code>.
+* '''Isolation:''' Portable <code>SafeNonBlockingReads</code> maps to native snapshot behaviors.
+* '''CockroachDB:''' Explicitly optimized for serializable isolation and retry-safe logic.
 
 === Oracle ===
-* **Optimizations:** Native `MERGE` support, automatic `NUMBER` type coercion, and standard `BEGIN...END` wrapping for stored procedures.
-* **Type System:** Advanced handling for `INTERVAL` types and native JSON (12c+).
+* '''Optimizations:''' Native <code>MERGE</code> support, automatic <code>NUMBER</code> type coercion, and standard <code>BEGIN...END</code> wrapping for stored procedures.
+* '''Type System:''' Advanced handling for <code>INTERVAL</code> types and native JSON (12c+).
 
 === MySQL / MariaDB / TiDB ===
-* **Optimizations:** Automatic ANSI mode enforcement, native `JSON` support, and `INSERT ... ON DUPLICATE KEY UPDATE` for upserts.
-* **TiDB:** Specific dialect refinements for distributed MySQL-compatible workloads.
+* '''Optimizations:''' Automatic ANSI mode enforcement, native <code>JSON</code> support, and <code>INSERT ... ON DUPLICATE KEY UPDATE</code> for upserts.
+* '''TiDB:''' Specific dialect refinements for distributed MySQL-compatible workloads.
 
 === SQLite / DuckDB ===
-* **Optimizations:** 2.0 introduces the **Pool Governor** for safe concurrent writes in file-based SQLite and DuckDB.
-* **Auto-Mode:** `DbMode.Best` automatically detects `:memory:` vs file-based databases and configures the correct concurrency model.
+* '''Optimizations:''' 2.0 introduces the '''Pool Governor''' for safe concurrent writes in file-based SQLite and DuckDB.
+* '''Auto-Mode:''' <code>DbMode.Best</code> automatically detects <code>:memory:</code> vs file-based databases and configures the correct concurrency model.
 
 === Snowflake ===
-* **New in 2.0:** Dedicated dialect for Snowflake, handling its specific session management and SQL standard quirks.
+* '''New in 2.0:''' Dedicated dialect for Snowflake, handling its specific session management and SQL standard quirks.
 
 === Firebird ===
-* **Optimizations:** Strong SQL standard compliance with native `MERGE` and Savepoint support.
+* '''Optimizations:''' Strong SQL standard compliance with native <code>MERGE</code> and Savepoint support.
 
 == Database Support Criteria ==
 
 To be fully supported by pengdows.crud 2.0, a database must:
 
 1. Have a current .NET 8+ ADO.NET provider.
-2. Support `DbProviderFactory` (or preferably `DbDataSource`).
+2. Support <code>DbProviderFactory</code> (or preferably <code>DbDataSource</code>).
 3. Comply with ANSI SQL for core CRUD operations.
-4. Support named parameters (e.g., `@p1`, `:p1`, or `$1`).
-5. Provide a reliable mechanism for retrieving generated identities (e.g., `RETURNING`, `OUTPUT`, or `SCOPE_IDENTITY`).
+4. Support named parameters (e.g., <code>@p1</code>, <code>:p1</code>, or <code>$1</code>).
+5. Provide a reliable mechanism for retrieving generated identities (e.g., <code>RETURNING</code>, <code>OUTPUT</code>, or <code>SCOPE_IDENTITY</code>).
 
 == Dialect Portability ==
 
 The 2.0 dialect system ensures that your code remains portable. If you move from SQL Server to PostgreSQL, the framework automatically translates:
-* **Upserts:** `MERGE` → `ON CONFLICT`
-* **Identifiers:** `[name]` → `"name"`
-* **Parameters:** `@p1` → `$1`
+* '''Upserts:''' <code>MERGE</code> → <code>ON CONFLICT</code>
+* '''Identifiers:''' <code>[name]</code> → <code>"name"</code>
+* '''Parameters:''' <code>@p1</code> → <code>$1</code>
 
 == Related Pages ==
 * [[v2-Dialects|Dialects & Portability]]

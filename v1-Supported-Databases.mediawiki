@@ -28,19 +28,19 @@ The following databases are directly tested and supported:
 * NUMBER type coercion is handled automatically.
 * Stored procedure call syntax is nonstandard (<code>BEGIN ... END</code>) and injected accordingly.
 * Version-dependent features: JSON support (12c+), advanced SQL features.
-* [[v1-OracleChangesToDefaultBehavior|Date format standardization]] applied via session settings.
+* [[v1-OracleChangesToDefaultBehavior|Date/timestamp normalization]] applied via session settings.
 
 === MySQL ===
 * Fully supported with automatic ANSI SQL standards enforcement.
 * Handles MySQL's quirk where date fields return as strings.
-* Version-dependent features: JSON support (5.7+), Window Functions and CTEs (8.0+).
+* Version-dependent features: JSON support (detected by major version in current 1.0 dialect), Window Functions and CTEs (8.0+).
 * Uses ON DUPLICATE KEY UPDATE for upsert operations (not INSERT ON CONFLICT).
 * [[v1-MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MySQL.
 
 === MariaDB ===
 * Fully supported using the same MySQL dialect with automatic ANSI SQL standards enforcement.
 * Handles MySQL's quirk where date fields return as strings.
-* Version-dependent features: JSON support (10.2+), Window Functions and CTEs (10.2+).
+* Version-dependent features: Window Functions and CTEs (10.2+). MariaDB dialect reports no native JSON type support.
 * Uses ON DUPLICATE KEY UPDATE for upsert operations (not INSERT ON CONFLICT).
 * [[v1-MySqlMariaChangesToDefaultBehavior|Changes to default behavior]] for MariaDB.
 
@@ -50,7 +50,7 @@ The following databases are directly tested and supported:
 * INSERT ON CONFLICT support for upsert operations, Savepoints for nested transactions.
 * In-memory: [[v1-Connection Management and DbMode#SingleConnection|SingleConnection]] is enforced automatically.
 * File-based: [[v1-Connection Management and DbMode#SingleWriter|SingleWriter]] is enforced automatically.
-* [[v1-SqliteChangesToDefaultBehavior|Foreign key enforcement]] and other reliability improvements applied automatically.
+* [[v1-SqliteChangesToDefaultBehavior|Foreign key enforcement and WAL baseline]] applied where applicable.
 * See [[v1-Connection Pooling]] for provider behavior and limitations.
 
 === Firebird ===
@@ -58,8 +58,8 @@ The following databases are directly tested and supported:
 * Version-dependent features: MERGE statements (2.0+), Window Functions (3.0+), CTEs (2.0+), Array types.
 * Savepoint support for nested transactions within larger transactions.
 * Use [[v1-Connection Management and DbMode#Standard|Standard]] for server mode.
-* Use [[v1-Connection Management and DbMode#KeepAlive|KeepAlive]] for embedded mode.
-* [[v1-FirebirdChangesToDefaultBehavior|SQL Dialect 3 and transaction isolation]] applied automatically.
+* Use [[v1-Connection Management and DbMode#SingleConnection|SingleConnection]] for embedded mode.
+* [[v1-FirebirdChangesToDefaultBehavior|Dialect 3 compatibility expectations and transaction baseline normalization]] are applied consistently.
 
 === DuckDB ===
 * Fully supported with excellent SQL standard compliance (SQL:2016).

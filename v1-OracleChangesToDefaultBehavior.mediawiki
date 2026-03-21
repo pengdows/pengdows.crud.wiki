@@ -1,14 +1,22 @@
 = Oracle: Changes to Default Behavior =
 
-pengdows.crud applies specific session-level settings to ensure Oracle Database behaves consistently with SQL standards and provides optimal data handling compatibility.
+This page documents what <code>1.0/pengdows.crud</code> actually does for Oracle at runtime.
 
 == Session Settings Injected ==
 
 <source lang="csharp">
 ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD';
+ALTER SESSION SET NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF';
+ALTER SESSION SET NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF TZH:TZM';
 </source>
 
-This session setting is injected automatically when a connection is opened. It ensures:
+When a context is read-only, pengdows.crud also applies:
+
+<source lang="csharp">
+ALTER SESSION SET READ ONLY;
+</source>
+
+These settings are applied as connection/session normalization on open.
 
 {| class="wikitable"
 ! Setting
@@ -16,29 +24,41 @@ This session setting is injected automatically when a connection is opened. It e
 ! Default Behavior Without Setting
 |-
 | <code>NLS_DATE_FORMAT = 'YYYY-MM-DD'</code>
-| Standardizes date formatting across all operations
-| Oracle uses installation-specific or user-specific date formats, causing unpredictable behavior when inserting or retrieving dates
+| Stabilizes text rendering and implicit string-to-date/date-to-string conversion for <code>DATE</code> values
+| Oracle uses installation-specific or user-specific date formats, which can make ad hoc SQL and string literals behave differently across sessions
+|-
+| <code>NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF'</code>
+| Stabilizes implicit conversion/display for <code>TIMESTAMP</code>
+| Timestamp text output varies by session defaults
+|-
+| <code>NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF TZH:TZM'</code>
+| Stabilizes implicit conversion/display for <code>TIMESTAMP WITH TIME ZONE</code>
+| Time-zone timestamp text output varies by session defaults
 |}
+
+== Important Oracle DATE Note ==
+
+Oracle <code>DATE</code> stores both date and time.  
+<code>NLS_DATE_FORMAT</code> controls display and implicit string conversion only; it does not make Oracle <code>DATE</code> a date-only type.
 
 == Implications for Developers ==
 
-* Date values are consistently formatted in ISO 8601 standard format (YYYY-MM-DD)
-* Eliminates date parsing ambiguity that can cause silent data corruption or runtime errors
-* Ensures predictable behavior across different Oracle installations, regions, and user sessions
-* Improves portability when migrating data or queries between Oracle and other database systems
+* With correctly typed parameter binding (normal pengdows.crud usage), date/time correctness does not depend on NLS format settings.
+* These settings mainly protect ad hoc SQL, legacy SQL, string-based literals, and diagnostics/logging scenarios where values appear as text.
+* They remove region/session-specific ambiguity in implicit conversions.
 
 == Oracle-Specific Behaviors ==
 
-Oracle has several unique characteristics that pengdows.crud handles automatically:
+Oracle behaviors implemented in this dialect:
 
 === NUMBER Type Coercion ===
-Oracle's NUMBER type is automatically mapped to appropriate .NET types based on precision and scale:
+Oracle <code>NUMBER</code> mapping is based on precision/scale metadata plus provider coercion rules:
 * Whole numbers → <code>int</code>, <code>long</code>, or <code>decimal</code>
 * Decimal numbers → <code>decimal</code> or <code>double</code>
 * Large precision numbers → <code>decimal</code>
 
 === Stored Procedure Call Syntax ===
-Oracle uses non-standard stored procedure syntax that pengdows.crud handles automatically:
+Oracle uses provider-specific call shapes that pengdows.crud normalizes in the dialect:
 
 <source lang="csharp">
 -- Other databases
@@ -48,9 +68,22 @@ CALL procedure_name(param1, param2)
 BEGIN procedure_name(:param1, :param2); END;
 </source>
 
+=== Parameter Semantics ===
+
+* Named parameter marker is <code>:</code>
+* Stored procedure calls require parameter name matching in Oracle mode
+* Parameter name max length is normalized to Oracle's practical limit (<code>30</code>)
+
+=== Generated Key Strategy ===
+
+* Oracle supports INSERT returning syntax in the dialect.
+* Oracle-specific clause format is <code>RETURNING &lt;idColumn&gt; INTO :1</code>.
+* Generic "last inserted id" query is intentionally unsupported for Oracle.
+* In key-plan selection, pengdows.crud prefers sequence prefetch for Oracle even though RETURNING is supported.
+
 == Version-Specific Features ==
 
-Oracle's feature support varies by version. pengdows.crud automatically detects and enables features based on your Oracle version:
+Oracle feature flags and SQL standard mapping are version-gated:
 
 {| class="wikitable"
 ! Feature
@@ -59,19 +92,19 @@ Oracle's feature support varies by version. pengdows.crud automatically detects 
 |-
 | JSON Types
 | Oracle 12c+
-| Native JSON column support with validation and path operators
+| Enabled when detected Oracle major version is 12+
 |-
 | MERGE Statement
 | Oracle 9i+
-| Full SQL standard MERGE support (enabled for all supported versions)
+| Dialect support is enabled
 |-
 | Window Functions
 | Oracle 8.1.6+
-| Advanced analytical SQL capabilities (enabled for all supported versions)
+| Supported by Oracle and available through generated SQL
 |-
 | Common Table Expressions (CTEs)
 | Oracle 9i R2+
-| Recursive and non-recursive WITH clauses (enabled for all supported versions)
+| Supported by Oracle and available through generated SQL
 |}
 
 == Parameter Syntax ==
@@ -84,29 +117,26 @@ SELECT * FROM users WHERE user_id = :userId AND status = :userStatus
 
 == SQL Standard Compliance ==
 
-Oracle has strong SQL standard compliance that has improved significantly over versions:
+The Oracle dialect standard-compliance mapping in pengdows.crud is:
 
-* **Oracle 21c+**: SQL:2016 compliance with advanced features
-* **Oracle 19c+**: SQL:2016 compliance with most modern SQL features  
-* **Oracle 18c+**: SQL:2011 compliance with window functions and enhanced features
-* **Oracle 12c+**: SQL:2008 compliance with JSON support and improved standards adherence
-* **Oracle 11g+**: SQL:2003 compliance with solid enterprise features
+* '''Oracle 21c+''': SQL:2016 compliance with advanced features
+* '''Oracle 19c+''': SQL:2016 compliance with most modern SQL features  
+* '''Oracle 18c+''': SQL:2011 compliance with window functions and enhanced features
+* '''Oracle 12c+''': SQL:2008 compliance with JSON support and improved standards adherence
+* '''Oracle 11g+''': SQL:2003 compliance with solid enterprise features
 
-== Enterprise Features ==
+== Connection Settings ==
 
-Oracle provides several enterprise-grade features that pengdows.crud leverages:
-
-* **MERGE Statement**: Full upsert support with complex matching conditions
-* **Advanced Analytics**: Window functions, statistical functions, and data mining capabilities
-* **Partitioning**: Automatic support for partitioned tables and indexes
-* **Flashback**: Time-based queries and data recovery (when enabled by DBA)
+For Oracle provider connections, pengdows.crud attempts to set <code>StatementCacheSize</code> to at least <code>64</code> when the property exists.
 
 == Connection and Transaction Behavior ==
 
 * Oracle connections are expensive to create - consider using [[v1-Connection Management and DbMode#Standard|Standard]] or [[v1-Connection Management and DbMode#KeepAlive|KeepAlive]] modes
-* Oracle enforces strong ACID compliance by default
-* Long-running transactions should be avoided to prevent blocking and lock escalation
-* Oracle's default isolation level (READ COMMITTED) works well with pengdows.crud
+* Oracle supports <code>READ COMMITTED</code> and <code>SERIALIZABLE</code>
+* In isolation-profile mapping, pengdows.crud maps:
+** <code>SafeNonBlockingReads</code> → <code>READ COMMITTED</code>
+** <code>StrictConsistency</code> → <code>SERIALIZABLE</code>
+* <code>FastWithRisks</code> is not mapped for Oracle
 
 == Related Documentation ==
 

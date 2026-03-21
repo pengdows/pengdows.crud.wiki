@@ -5,7 +5,6 @@ pengdows.crud provides full support for Microsoft SQL Server, including LocalDB 
 == Session Settings Injected ==
 
 <source lang="csharp">
-SET NOCOUNT ON;
 SET ANSI_NULLS ON;
 SET ANSI_PADDING ON;
 SET ANSI_WARNINGS ON;
@@ -13,10 +12,9 @@ SET ARITHABORT ON;
 SET CONCAT_NULL_YIELDS_NULL ON;
 SET QUOTED_IDENTIFIER ON;
 SET NUMERIC_ROUNDABORT OFF;
-SET NOCOUNT OFF;
 </source>
 
-These session settings are injected automatically when a connection is opened. They ensure compatibility with indexed views, computed columns, deterministic functions, and ANSI SQL standards.
+These settings are applied automatically when a connection is opened, but only where the current session differs from the expected baseline. They ensure compatibility with indexed views, computed columns, deterministic functions, and ANSI SQL standards.
 
 == Why These Settings Are Required ==
 
@@ -152,11 +150,12 @@ public class User
 
 <source lang="csharp">
 SET ANSI_NULLS ON;
-SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
 SET ANSI_WARNINGS ON;
-SET CONCAT_NULL_YIELDS_NULL ON;
 SET ARITHABORT ON;
-SET NUMERIC_ROUNDABOUT OFF;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
 </source>
 
 These ensure compatibility with:

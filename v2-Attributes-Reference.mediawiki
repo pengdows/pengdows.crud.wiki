@@ -6,64 +6,64 @@ This page documents all attributes used for entity mapping in pengdows.crud 2.0.
 
 === TableAttribute ===
 Specifies the database table name for an entity.
-* **Usage:** `[Table("users")]` or `[Table("dbo.users")]`.
-* **Note:** Supports schema qualification; the framework handles quoting per-dialect.
+* '''Usage:''' <code>[Table("users")]</code> or <code>[Table("dbo.users")]</code>.
+* '''Note:''' Supports schema qualification; the framework handles quoting per-dialect.
 
 === ColumnAttribute ===
 Maps a property to a database column with type information.
-* **Parameters:** `name` (string), `type` (DbType), `size` (int, optional).
-* **Usage:** `[Column("email", DbType.String, 255)]`.
+* '''Parameters:''' <code>name</code> (string), <code>type</code> (DbType), <code>size</code> (int, optional).
+* '''Usage:''' <code>[Column("email", DbType.String, 255)]</code>.
 
 == Key and Identity Attributes ==
 
 === IdAttribute ===
-Marks the **Surrogate Key** (Pseudo Key) for the entity.
-* **Usage:** `[Id]` or `[Id(false)]`.
-* **Writable:** 
-** `[Id(false)]`: Database-generated (Identity/Serial).
-** `[Id(true)]` or `[Id]`: Client-provided (e.g., UUIDv7).
-* **Rule:** Exactly one `[Id]` per entity.
+Marks the '''Surrogate Key''' (Pseudo Key) for the entity.
+* '''Usage:''' <code>[Id]</code> or <code>[Id(false)]</code>.
+* '''Writable:''' 
+** <code>[Id(false)]</code>: Database-generated (Identity/Serial).
+** <code>[Id(true)]</code> or <code>[Id]</code>: Client-provided (e.g., UUIDv7).
+* '''Rule:''' Exactly one <code>[Id]</code> per entity.
 
 === PrimaryKeyAttribute ===
-Defines the **Business/Natural Key** columns.
-* **Usage:** `[PrimaryKey]` or `[PrimaryKey(order)]` for composite keys.
-* **Note:** Used for natural key lookups and `Upsert` conflict detection.
+Defines the '''Business/Natural Key''' columns.
+* '''Usage:''' <code>[PrimaryKey]</code> or <code>[PrimaryKey(order)]</code> for composite keys.
+* '''Note:''' Used for natural key lookups and <code>Upsert</code> conflict detection.
 
 === CorrelationTokenAttribute (New in 2.0) ===
 Marks a column used as a unique "correlation token" for ID retrieval.
-* **Usage:** `[CorrelationToken]`.
-* **Purpose:** A fallback strategy for databases that don't support `RETURNING` or `OUTPUT`. The framework inserts a unique token and then selects the generated ID using that token.
+* '''Usage:''' <code>[CorrelationToken]</code>.
+* '''Purpose:''' A fallback strategy for databases that don't support <code>RETURNING</code> or <code>OUTPUT</code>. The framework inserts a unique token and then selects the generated ID using that token.
 
 == Concurrency and Auditing ==
 
 === VersionAttribute ===
-Enables **Optimistic Concurrency Control**.
-* **Usage:** `[Version]`.
-* **Behavior:** Automatically incremented on every `Update`. The update will fail (returning 0 affected rows) if the version in the database doesn't match the entity's version.
+Enables '''Optimistic Concurrency Control'''.
+* '''Usage:''' <code>[Version]</code>.
+* '''Behavior:''' Automatically incremented on every <code>Update</code>. The update will fail (returning 0 affected rows) if the version in the database doesn't match the entity's version.
 
 === Audit Attributes ===
-Both "Created" and "LastUpdated" fields are set during the initial `CreateAsync` call.
-* **[CreatedBy] / [CreatedOn]**: Set only during insert.
-* **[LastUpdatedBy] / [LastUpdatedOn]**: Set during both insert and update.
-* **Note:** Requires a registered `IAuditValueResolver` if user audit fields are used.
+Both "Created" and "LastUpdated" fields are set during the initial <code>CreateAsync</code> call.
+* '''[CreatedBy] / [CreatedOn]''': Set only during insert.
+* '''[LastUpdatedBy] / [LastUpdatedOn]''': Set during both insert and update.
+* '''Note:''' Requires a registered <code>IAuditValueResolver</code> if user audit fields are used.
 
 == Behavior Modifiers ==
 
 === NonInsertable / NonUpdateable ===
-* **[NonInsertable]**: Property is omitted from `INSERT` statements (useful for computed columns).
-* **[NonUpdateable]**: Property is omitted from `UPDATE` statements (useful for immutable fields).
+* '''[NonInsertable]''': Property is omitted from <code>INSERT</code> statements (useful for computed columns).
+* '''[NonUpdateable]''': Property is omitted from <code>UPDATE</code> statements (useful for immutable fields).
 
 == Special Type Handling ==
 
 === JsonAttribute ===
 Enables JSON serialization for complex types.
-* **Usage:** `[Json]`.
-* **Note:** Automatically uses `System.Text.Json`. You can provide custom `SerializerOptions` via the attribute.
+* '''Usage:''' <code>[Json]</code>.
+* '''Note:''' Automatically uses <code>System.Text.Json</code>. You can provide custom <code>SerializerOptions</code> via the attribute.
 
 === Enum Handling ===
-In 2.0, enum types are **automatically inferred** from the property type.
-* **[EnumColumn(Type)]**: Only needed if the property is weakly typed (e.g., `object`).
-* **[EnumLiteral(string)] (New in 2.0)**: Apply to enum fields to specify the exact string value stored in the database.
+In 2.0, enum types are '''automatically inferred''' from the property type.
+* '''[EnumColumn(Type)]''': Only needed if the property is weakly typed (e.g., <code>object</code>).
+* '''[EnumLiteral(string)] (New in 2.0)''': Apply to enum fields to specify the exact string value stored in the database.
 
 <source lang="csharp">
 public enum UserStatus {

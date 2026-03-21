@@ -239,7 +239,7 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 |}
 
 
-'''Summary:''' ''pengdows.crud'' delivers strict SQL control, audit and parameter safety, multitenancy, and full async compatibility across 8 production RDBMSs — with **no hidden costs**, no third-party lock-in, and **no surprises**. Competing tools may claim broad support, but often require commercial providers, custom hacks, or painful workarounds for real-world parity.
+'''Summary:''' ''pengdows.crud'' delivers strict SQL control, audit and parameter safety, multitenancy, and full async compatibility across 8 production RDBMSs — with '''no hidden costs''', no third-party lock-in, and '''no surprises'''. Competing tools may claim broad support, but often require commercial providers, custom hacks, or painful workarounds for real-world parity.
 
 '''Note:''' ''pengdows.crud'' covers 80–90% of databases commonly used in practice, and supports '''every RDBMS with a modern .NET ADO.NET provider''' that passed real-world testing. If a provider works and meets the project standards, support is trivial to add.
 

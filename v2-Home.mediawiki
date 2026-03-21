@@ -2,18 +2,18 @@
 
 ''pengdows.crud'' 2.0 is a SQL-first data access library for .NET 8. The 2.0 codebase is built around a small public surface:
 
-* `DatabaseContext` / `IDatabaseContext`
-* `TableGateway<TEntity, TRowID>` / `ITableGateway<TEntity, TRowID>`
-* `PrimaryKeyTableGateway<TEntity>` / `IPrimaryKeyTableGateway<TEntity>`
-* `ISqlContainer`
-* `ITransactionContext`
+* <code>DatabaseContext</code> / <code>IDatabaseContext</code>
+* <code>TableGateway<TEntity, TRowID></code> / <code>ITableGateway<TEntity, TRowID></code>
+* <code>PrimaryKeyTableGateway<TEntity></code> / <code>IPrimaryKeyTableGateway<TEntity></code>
+* <code>ISqlContainer</code>
+* <code>ITransactionContext</code>
 
 == Core Ideas ==
 
-* `DatabaseContext` is a long-lived execution coordinator, not an EF-style unit of work.
+* <code>DatabaseContext</code> is a long-lived execution coordinator, not an EF-style unit of work.
 * Gateways expose a three-layer API: build SQL, load from a prebuilt container, or use convenience methods that do both.
-* `TableGateway<TEntity, TRowID>` is for entities with an `[Id]` column.
-* `PrimaryKeyTableGateway<TEntity>` is for entities keyed only by `[PrimaryKey]` columns.
+* <code>TableGateway<TEntity, TRowID></code> is for entities with an <code>[Id]</code> column.
+* <code>PrimaryKeyTableGateway<TEntity></code> is for entities keyed only by <code>[PrimaryKey]</code> columns.
 * The library supports batch CRUD, async streaming, explicit transactions, metrics, and provider-aware dialect behavior.
 
 == Supported Products ==

@@ -200,7 +200,7 @@ var rowsAffected = await userHelper.UpsertAsync(user);
 
 === Basic Transaction ===
 <source lang="csharp">
-await using var transaction = context.BeginTransaction();
+using var transaction = context.BeginTransaction();
 
 try
 {
@@ -298,7 +298,7 @@ public class User
 Ensure your connection string is valid and the database is accessible. Test with a simple connection first.
 
 '''Parameter naming:'''
-Use `MakeParameterName()` to ensure parameter names match your database provider's requirements.
+Use <code>MakeParameterName()</code> to ensure parameter names match your database provider's requirements.
 
 == Related Pages ==
 

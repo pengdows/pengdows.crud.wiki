@@ -1,14 +1,14 @@
 = Testing with FakeDb =
 
-The `pengdows.crud.fakeDb` package provides a complete, high-performance fake ADO.NET provider designed for unit testing pengdows.crud 2.0 applications without requiring a real database.
+The <code>pengdows.crud.fakeDb</code> package provides a complete, high-performance fake ADO.NET provider designed for unit testing pengdows.crud 2.0 applications without requiring a real database.
 
 == Core Capabilities ==
 
-* **Database Emulation:** Pretend to be any supported database (SQL Server, Postgres, Oracle, etc.) to test dialect-specific SQL generation.
-* **Result Simulation:** Pre-configure results for `ExecuteScalar`, `ExecuteReader`, and `ExecuteNonQuery`.
-* **Failure Injection:** Simulate connection timeouts, transaction failures, and broken connections to test your application's resilience.
-* **Data Persistence:** Optionally persist data changes across multiple connections from the same factory.
-* **Modern .NET Support:** Includes `FakeDbDataSource` for testing applications that use the new `DbDataSource` patterns.
+* '''Database Emulation:''' Pretend to be any supported database (SQL Server, Postgres, Oracle, etc.) to test dialect-specific SQL generation.
+* '''Result Simulation:''' Pre-configure results for <code>ExecuteScalar</code>, <code>ExecuteReader</code>, and <code>ExecuteNonQuery</code>.
+* '''Failure Injection:''' Simulate connection timeouts, transaction failures, and broken connections to test your application's resilience.
+* '''Data Persistence:''' Optionally persist data changes across multiple connections from the same factory.
+* '''Modern .NET Support:''' Includes <code>FakeDbDataSource</code> for testing applications that use the new <code>DbDataSource</code> patterns.
 
 == Installation ==
 
@@ -18,7 +18,7 @@ dotnet add package pengdows.crud.fakeDb
 
 == Basic Usage: Emulating a Database ==
 
-To test a `TableGateway`, provide a `fakeDbFactory` configured for your target database.
+To test a <code>TableGateway</code>, provide a <code>fakeDbFactory</code> configured for your target database.
 
 <source lang="csharp">
 [Test]
@@ -75,7 +75,7 @@ await context.BeginTransactionAsync();
 </source>
 
 === 3. Testing DbDataSource ===
-If your 2.0 application uses `DbDataSource`, you can use `FakeDbDataSource`.
+If your 2.0 application uses <code>DbDataSource</code>, you can use <code>FakeDbDataSource</code>.
 
 <source lang="csharp">
 var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
@@ -88,7 +88,7 @@ var context = new DatabaseContext(dataSource);
 == Key 2.0 Test Scenarios ==
 
 === Testing Isolation Profiles ===
-Since 2.0 uses `IsolationProfile`, you can verify that your code requests the correct intent-based isolation even when using a fake provider.
+Since 2.0 uses <code>IsolationProfile</code>, you can verify that your code requests the correct intent-based isolation even when using a fake provider.
 
 <source lang="csharp">
 [Test]
@@ -106,7 +106,7 @@ public async Task TestTransaction_RequestsStrictConsistency()
 </source>
 
 === Verifying Dialect-Correct SQL ===
-Use FakeDb to ensure that your `TableGateway` or `SqlContainer` is generating the correct SQL for your target platform (e.g., checking for `MERGE` in SQL Server vs `ON CONFLICT` in Postgres).
+Use FakeDb to ensure that your <code>TableGateway</code> or <code>SqlContainer</code> is generating the correct SQL for your target platform (e.g., checking for <code>MERGE</code> in SQL Server vs <code>ON CONFLICT</code> in Postgres).
 
 <source lang="csharp">
 var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
@@ -119,9 +119,9 @@ Assert.Contains("ON CONFLICT", sc.Query.ToString());
 
 == Best Practices ==
 
-* **Register in DI:** In your test project, register `fakeDbFactory` as the `DbProviderFactory` to allow your services to resolve it normally.
-* **Use `fakeDbFactory.Instance`:** For simple tests that don't need failure injection or specific database emulation, use the shared singleton instance.
-* **Assert on `CreatedConnections`:** The factory keeps a list of every connection it created, allowing you to inspect commands, parameters, and transaction states after the test execution.
+* '''Register in DI:''' In your test project, register <code>fakeDbFactory</code> as the <code>DbProviderFactory</code> to allow your services to resolve it normally.
+* '''Use <code>fakeDbFactory.Instance</code>:''' For simple tests that don't need failure injection or specific database emulation, use the shared singleton instance.
+* '''Assert on <code>CreatedConnections</code>:''' The factory keeps a list of every connection it created, allowing you to inspect commands, parameters, and transaction states after the test execution.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

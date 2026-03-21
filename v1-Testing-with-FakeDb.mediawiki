@@ -15,7 +15,7 @@ dotnet add package pengdows.crud.fakeDb
 <source lang="csharp">
 using pengdows.crud.fakeDb;
 
-[Test]
+[Fact]
 public void TestBasicCrud()
 {
     // Create fake factory for any supported database
@@ -58,23 +58,7 @@ var firebirdFactory = new fakeDbFactory(SupportedDatabase.Firebird);
 
 === Custom Data Responses ===
 
-<source lang="csharp">
-var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-
-// Simulate query results
-factory.AddQueryResult("SELECT COUNT(*) FROM users", new object[][] {
-    new object[] { 42 }
-});
-
-factory.AddQueryResult("SELECT id, name FROM users WHERE active = $1", new object[][] {
-    new object[] { 1, "John Doe" },
-    new object[] { 2, "Jane Smith" }
-});
-
-var context = new DatabaseContext("test", factory);
-var container = context.CreateSqlContainer("SELECT COUNT(*) FROM users");
-var count = await container.ExecuteScalarAsync<int>(); // Returns 42
-</source>
+fakeDbFactory does not support pre-registering query results by SQL text. The fake provider returns default values (0 rows for readers, 1 for non-queries, null for scalars) by default. To control individual connection behaviour use per-connection methods like <code>SetFailOnOpen()</code> or <code>SetCustomFailureException()</code> (see below). For result-driven tests, use a real in-memory database (e.g. SQLite <code>:memory:</code>) or Testcontainers.
 
 == Connection Failure Simulation ==
 
@@ -83,7 +67,7 @@ The FakeDb framework provides sophisticated connection failure simulation for te
 === Basic Connection Failures ===
 
 <source lang="csharp">
-[Test]
+[Fact]
 public void TestConnectionFailure()
 {
     var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
@@ -133,7 +117,7 @@ public enum ConnectionFailureMode
 === Advanced Failure Scenarios ===
 
 <source lang="csharp">
-[Test]
+[Fact]
 public void TestFailAfterMultipleSuccesses()
 {
     var connection = (fakeDbConnection)factory.CreateConnection();
@@ -150,7 +134,7 @@ public void TestFailAfterMultipleSuccesses()
     Assert.Throws<InvalidOperationException>(() => connection.Open());
 }
 
-[Test]
+[Fact]
 public void TestCustomFailureException()
 {
     var connection = (fakeDbConnection)factory.CreateConnection();
@@ -166,34 +150,6 @@ public void TestCustomFailureException()
 </source>
 
 == Test Helper Utilities ==
-
-=== ConnectionFailureHelper ===
-
-<source lang="csharp">
-using pengdows.crud.fakeDb;
-using pengdows.crud.Tests.fakeDb;  // ConnectionFailureHelper is a test helper
-
-[Test]
-public void TestDatabaseContextFailureHandling()
-{
-    // Helper creates pre-configured failing context
-    using var context = ConnectionFailureHelper.CreateFailOnOpenContext();
-    
-    // Test your error handling logic
-    var ex = Assert.Throws<InvalidOperationException>(() => 
-        context.GetConnection(ExecutionType.Read));
-    
-    Assert.Contains("Connection failed", ex.Message);
-}
-
-[Test]  
-public void TestTransactionFailures()
-{
-    using var context = ConnectionFailureHelper.CreateFailOnTransactionContext();
-    
-    Assert.Throws<InvalidOperationException>(() => context.BeginTransaction());
-}
-</source>
 
 === Creating Contexts for Different Databases ===
 
@@ -227,7 +183,7 @@ public class Product
     [Column("price", DbType.Decimal)] public decimal Price { get; set; }
 }
 
-[Test]
+[Fact]
 public async Task TestProductCrud()
 {
     var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
@@ -256,26 +212,20 @@ public async Task TestProductCrud()
 === Testing Custom SQL ===
 
 <source lang="csharp">
-[Test]
+[Fact]
 public async Task TestCustomQuery()
 {
     var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-    
-    // Pre-configure expected query result
-    factory.AddQueryResult(
-        "SELECT COUNT(*) FROM products WHERE price > $1",
-        new object[][] { new object[] { 15 } }
-    );
-    
     var context = new DatabaseContext("test", factory);
     var container = context.CreateSqlContainer();
-    
+
     container.Query.Append("SELECT COUNT(*) FROM products WHERE price > ");
     container.Query.Append(container.MakeParameterName("price"));
     container.AddParameterWithValue("price", DbType.Decimal, 10.00m);
-    
-    var count = await container.ExecuteScalarAsync<int>();
-    Assert.Equal(15, count);
+
+    // fakeDb returns null for scalars by default; test that SQL is built correctly
+    Assert.Contains("SELECT COUNT(*)", container.Query.ToString());
+    Assert.True(container.ParameterCount > 0);
 }
 </source>
 
@@ -295,16 +245,13 @@ public class TestAuditValues : IAuditValues
     public DateTime Timestamp => new DateTime(2023, 1, 1, 12, 0, 0, DateTimeKind.Utc);
 }
 
-[Test]
+[Fact]
 public async Task TestAuditFieldsPopulated()
 {
-    var services = new ServiceCollection();
-    services.AddSingleton<IAuditValueResolver, TestAuditResolver>();
-    var serviceProvider = services.BuildServiceProvider();
-    
     var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
     var context = new DatabaseContext("test", factory);
-    var helper = new EntityHelper<AuditedEntity, int>(context, serviceProvider);
+    var resolver = new TestAuditResolver();
+    var helper = new EntityHelper<AuditedEntity, int>(context, resolver);
     
     var entity = new AuditedEntity { Name = "Test" };
     var container = helper.BuildCreate(entity);
@@ -320,7 +267,7 @@ public async Task TestAuditFieldsPopulated()
 === Testing Connection Modes ===
 
 <source lang="csharp">
-[Test]
+[Fact]
 public void TestKeepAliveMode()
 {
     var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
@@ -338,13 +285,13 @@ public void TestKeepAliveMode()
 === Testing Transaction Behavior ===
 
 <source lang="csharp">
-[Test]
+[Fact]
 public async Task TestTransactionRollback()
 {
     var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
     var context = new DatabaseContext("test", factory);
     
-    await using var transaction = context.BeginTransaction();
+    using var transaction = context.BeginTransaction();
     
     // Simulate operations within transaction
     var container = transaction.CreateSqlContainer("INSERT INTO test VALUES (1)");
@@ -360,7 +307,7 @@ public async Task TestTransactionRollback()
 === Testing Parameter Limits ===
 
 <source lang="csharp">
-[Test]
+[Fact]
 public void TestTooManyParameters()
 {
     var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
@@ -378,28 +325,7 @@ public void TestTooManyParameters()
 
 == Performance Testing ==
 
-=== Simulating Slow Connections ===
-
-<source lang="csharp">
-[Test]
-public async Task TestSlowConnection()
-{
-    var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-    var connection = (fakeDbConnection)factory.CreateConnection();
-    
-    // Add delay to connection operations
-    connection.SetOpenDelay(TimeSpan.FromMilliseconds(500));
-    
-    var context = new DatabaseContext("test", factory);
-    var stopwatch = Stopwatch.StartNew();
-    
-    using var conn = context.GetConnection(ExecutionType.Read);
-    conn.Open();
-    
-    stopwatch.Stop();
-    Assert.True(stopwatch.ElapsedMilliseconds >= 500);
-}
-</source>
+Connection open-delay simulation is not provided by fakeDbFactory. For latency and timing tests, use a real database (via Testcontainers) or wrap the provider in a proxy that adds delays.
 
 == Best Practices ==
 
@@ -423,7 +349,7 @@ public abstract class DatabaseTestBase
 
 public class ProductTests : DatabaseTestBase
 {
-    [Test]
+    [Fact]
     public void TestProductCreation() 
     {
         using var context = CreateTestContext(SupportedDatabase.Sqlite);

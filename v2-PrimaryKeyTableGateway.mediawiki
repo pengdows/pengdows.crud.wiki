@@ -1,0 +1,58 @@
+= PrimaryKeyTableGateway =
+
+<code>PrimaryKeyTableGateway<TEntity></code> is the 2.0 gateway for entities that have '''no surrogate <code>[Id]</code> column'''. This is common in junction tables, legacy schemas, and cases where the business key IS the only key.
+
+== Constructor ==
+
+<source lang="csharp">
+var gateway = new PrimaryKeyTableGateway<OrderItem>(context);
+</source>
+
+The gateway validates the entity mapping at construction and throws <code>InvalidOperationException</code> if the entity has no <code>[PrimaryKey]</code> attributes.
+
+== Three-Layer API ==
+
+=== 1. Build methods ===
+
+These return <code>ISqlContainer</code> and do not execute automatically. All operations are keyed on <code>[PrimaryKey]</code> columns.
+
+* <code>BuildCreate</code>
+* <code>BuildBaseRetrieve</code>
+* <code>BuildRetrieve</code> (by entity list)
+* <code>BuildUpdateAsync</code>
+* <code>BuildUpsert</code>
+* <code>BuildBatchCreate</code>
+* <code>BuildBatchUpdate</code>
+* <code>BuildBatchUpsert</code>
+* <code>BuildBatchDelete</code>
+
+=== 2. Load methods ===
+
+These execute a prebuilt container:
+
+* <code>LoadSingleAsync</code>
+* <code>LoadListAsync</code>
+* <code>LoadStreamAsync</code>
+
+=== 3. Convenience methods ===
+
+These build and execute in one call:
+
+* <code>CreateAsync(entity)</code>
+* <code>CreateAsync(IReadOnlyList<TEntity>)</code> (Batch)
+* <code>RetrieveOneAsync(TEntity)</code>
+* <code>UpdateAsync(entity)</code>
+* <code>UpdateAsync(IReadOnlyList<TEntity>)</code> (Batch)
+* <code>DeleteAsync(IReadOnlyCollection<TEntity>)</code> (Batch)
+* <code>UpsertAsync(entity)</code>
+* <code>UpsertAsync(IReadOnlyList<TEntity>)</code> (Batch)
+* <code>BatchCreateAsync</code>
+* <code>BatchUpdateAsync</code>
+* <code>BatchUpsertAsync</code>
+* <code>BatchDeleteAsync</code>
+
+== Differences from TableGateway ==
+
+* '''No Row ID APIs:''' Methods like <code>DeleteAsync(TRowID)</code> or <code>RetrieveOneAsync(TRowID)</code> do not exist.
+* '''PrimaryKey-Only:''' All lookup and conflict-detection logic (for Updates and Upserts) uses the properties marked with <code>[PrimaryKey]</code>.
+* '''Mandatory Primary Key:''' The entity MUST have at least one <code>[PrimaryKey]</code> column.

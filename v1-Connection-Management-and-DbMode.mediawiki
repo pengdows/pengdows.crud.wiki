@@ -37,7 +37,7 @@ Use the lowest number (closest to Standard) possible for best results. Best, wil
 
 === KeepAlive ===
 * Keeps a single sentinel connection open (never used for work) to prevent unloads in some embedded/local DBs.
-* Otherwise behaves like `Standard`.
+* Otherwise behaves like <code>Standard</code>.
 
 === SingleWriter ===
 * Holds one persistent write connection open.
@@ -49,7 +49,7 @@ Use the lowest number (closest to Standard) possible for best results. Best, wil
 * Used automatically for in-memory SQLite (see [[v1-Connection Pooling]]).
 
 == Best Practices ==
-* **Use Standard in production** for scalability and correctness.
+* '''Use Standard in production''' for scalability and correctness.
 * KeepAlive, SingleWriter, and SingleConnection are best suited for embedded/local DBs or dev/test.
 * Each [[v1-DatabaseContext]] can be safely used as a singleton (via DI or subclassing).
 
@@ -63,11 +63,11 @@ Use the lowest number (closest to Standard) possible for best results. Best, wil
 * Outside transactions, connections are opened per-operation and closed immediately after.
 
 == Observability ==
-* Tracks current and max open connections with thread-safe `Interlocked` counters.
+* Tracks current and max open connections with thread-safe <code>Interlocked</code> counters.
 * Useful for tuning pool sizes and spotting load issues.
 
 == Timeout Recommendations ==
-* Set connection timeouts as **low as reasonable** to avoid hanging on transient failures.
+* Set connection timeouts as '''low as reasonable''' to avoid hanging on transient failures.
 * Because pengdows.crud reconnects for every call, long timeouts are unnecessary.
 
 == Related Pages ==

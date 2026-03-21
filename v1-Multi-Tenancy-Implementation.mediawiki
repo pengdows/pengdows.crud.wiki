@@ -1,12 +1,12 @@
 = Multi-Tenancy Implementation =
 
-pengdows.crud supports **tenant-per-database only**. Each tenant has its own database and its own cached `DatabaseContext`.
+pengdows.crud supports '''tenant-per-database only'''. Each tenant has its own database and its own cached <code>DatabaseContext</code>.
 Schema-per-tenant and shared-database tenancy are intentionally not supported.
 
 == Core Components ==
 
-* '''ITenantConnectionResolver''' — returns a `DatabaseContextConfiguration` for a tenant ID.
-* '''TenantContextRegistry''' — caches one `DatabaseContext` per tenant (singleton per connection string).
+* '''ITenantConnectionResolver''' — returns a <code>DatabaseContextConfiguration</code> for a tenant ID.
+* '''TenantContextRegistry''' — caches one <code>DatabaseContext</code> per tenant (singleton per connection string).
 * '''AddMultiTenancy(...)''' — binds configuration and registers the resolver + registry.
 
 == Configuration (appsettings.json) ==
@@ -73,7 +73,7 @@ public class TenantOrderService
 == Custom Resolver ==
 
 If you need dynamic tenant configuration (e.g., lookup from a master database), implement
-`ITenantConnectionResolver` and return a `DatabaseContextConfiguration` per tenant:
+<code>ITenantConnectionResolver</code> and return a <code>DatabaseContextConfiguration</code> per tenant:
 
 <source lang="csharp">
 public class DatabaseLookupTenantResolver : ITenantConnectionResolver
@@ -102,7 +102,7 @@ public class DatabaseLookupTenantResolver : ITenantConnectionResolver
 
 == Behavior Notes ==
 
-* Tenant contexts are cached by `TenantContextRegistry`.
+* Tenant contexts are cached by <code>TenantContextRegistry</code>.
 * Each tenant can use a different database engine (ProviderName per tenant).
-* Use `DbMode.Best` unless you have a specific reason to override it.
+* Use <code>DbMode.Best</code> unless you have a specific reason to override it.
 * Tenant-per-database is the only supported model.

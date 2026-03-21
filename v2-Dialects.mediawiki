@@ -1,65 +1,65 @@
 = Dialects and Portability =
 
-In pengdows.crud 2.0, the **Dialect System** has been completely reimagined to provide a powerful abstraction layer that makes your application code truly portable across different database vendors.
+In pengdows.crud 2.0, the '''Dialect System''' has been completely reimagined to provide a powerful abstraction layer that makes your application code truly portable across different database vendors.
 
 == Why Dialects Matter ==
 
 Database vendors disagree on almost everything:
-* **Parameters:** Some use `@name` (SQL Server), others use `:name` (Oracle), `$1` (Postgres), or `?` (ODBC/OLEDB).
-* **Quoting:** Should it be `[Name]`, `"Name"`, or `` `Name` ``?
-* **Upserts:** Do you use `MERGE`, `INSERT ... ON CONFLICT`, or `REPLACE INTO`?
-* **Features:** Does the database support JSON, Sequences, or Window Functions?
+* '''Parameters:''' Some use <code>@name</code> (SQL Server), others use <code>:name</code> (Oracle), <code>$1</code> (Postgres), or <code>?</code> (ODBC/OLEDB).
+* '''Quoting:''' Should it be <code>[Name]</code>, <code>"Name"</code>, or <code>`Name`</code>?
+* '''Upserts:''' Do you use <code>MERGE</code>, <code>INSERT ... ON CONFLICT</code>, or <code>REPLACE INTO</code>?
+* '''Features:''' Does the database support JSON, Sequences, or Window Functions?
 
 The Dialect System handles these differences automatically, allowing you to write high-level code while the framework generates the correct low-level SQL.
 
 == Key Dialect Responsibilities ==
 
 === 1. Portable Upsert (MERGE vs. ON CONFLICT) ===
-This is one of the most powerful features of the 2.0 dialect system. A single call to `gateway.UpsertAsync(entity)` is translated into the most efficient native command for the target database:
-* **SQL Server / Oracle:** Generates a native `MERGE` statement.
-* **PostgreSQL / SQLite:** Generates `INSERT ... ON CONFLICT DO UPDATE`.
-* **MySQL / MariaDB:** Generates `INSERT ... ON DUPLICATE KEY UPDATE`.
+This is one of the most powerful features of the 2.0 dialect system. A single call to <code>gateway.UpsertAsync(entity)</code> is translated into the most efficient native command for the target database:
+* '''SQL Server / Oracle:''' Generates a native <code>MERGE</code> statement.
+* '''PostgreSQL / SQLite:''' Generates <code>INSERT ... ON CONFLICT DO UPDATE</code>.
+* '''MySQL / MariaDB:''' Generates <code>INSERT ... ON DUPLICATE KEY UPDATE</code>.
 
 === 2. Intelligent Identifier Quoting ===
-Dialects use `WrapObjectName()` to ensure all table and column names are correctly quoted for the target engine. It even handles composite identifiers like `dbo.Users` by quoting each part individually: `[dbo].[Users]`.
+Dialects use <code>WrapObjectName()</code> to ensure all table and column names are correctly quoted for the target engine. It even handles composite identifiers like <code>dbo.Users</code> by quoting each part individually: <code>[dbo].[Users]</code>.
 
 === 3. Parameter Management ===
 The framework manages the "parameter tax" for you:
-* **Automatic Naming:** Parameters are automatically named (e.g., `@p1`, `@p2`) to avoid collisions.
-* **Dialect-Specific Markers:** Correct markers (`@`, `:`, `?`) are applied based on the detected provider.
-* **Type Normalization:** Dialects handle provider quirks, such as converting `bool` to `NUMBER(1)` for Oracle or ensuring `Guid` is stored in the optimal format (`BINARY(16)` vs `UNIQUEIDENTIFIER`).
+* '''Automatic Naming:''' Parameters are automatically named (e.g., <code>@p1</code>, <code>@p2</code>) to avoid collisions.
+* '''Dialect-Specific Markers:''' Correct markers (<code>@</code>, <code>:</code>, <code>?</code>) are applied based on the detected provider.
+* '''Type Normalization:''' Dialects handle provider quirks, such as converting <code>bool</code> to <code>NUMBER(1)</code> for Oracle or ensuring <code>Guid</code> is stored in the optimal format (<code>BINARY(16)</code> vs <code>UNIQUEIDENTIFIER</code>).
 
 === 4. Feature Detection & SQL Standards ===
 Each dialect is aware of the SQL Standard level supported by the database (SQL-92, SQL:1999, SQL:2003, etc.). This allows the framework to:
-* Enable or disable features like **Common Table Expressions (CTEs)** or **JSON** support.
+* Enable or disable features like '''Common Table Expressions (CTEs)''' or '''JSON''' support.
 * Use the most efficient syntax for a specific database version.
 
 == Supported Database Dialects ==
 
 pengdows.crud 2.0 includes native dialects for:
 
-* **SQL Server** (including Azure SQL and LocalDB)
-* **PostgreSQL** (including CockroachDB and YugabyteDB)
-* **Oracle**
-* **MySQL / MariaDB / TiDB**
-* **SQLite**
-* **Firebird**
-* **DuckDB**
-* **Snowflake**
+* '''SQL Server''' (including Azure SQL and LocalDB)
+* '''PostgreSQL''' (including CockroachDB and YugabyteDB)
+* '''Oracle'''
+* '''MySQL / MariaDB / TiDB'''
+* '''SQLite'''
+* '''Firebird'''
+* '''DuckDB'''
+* '''Snowflake'''
 
 == Session Integrity and Performance ==
 
 === Session Settings Preamble ===
-Dialects can enforce session-level settings automatically when a connection is opened. This is used to set timeouts, date formats, or isolation behaviors (like enabling `SNAPSHOT` isolation hints in SQL Server) to ensure a consistent environment regardless of connection pooling pollution.
+Dialects can enforce session-level settings automatically when a connection is opened. This is used to set timeouts, date formats, or isolation behaviors (like enabling <code>SNAPSHOT</code> isolation hints in SQL Server) to ensure a consistent environment regardless of connection pooling pollution.
 
 === Prepared Statement Handling ===
 The system selectively enables or disables prepared statements based on what is most performant for the target database (e.g., enabled for PostgreSQL, typically disabled for SQL Server due to plan cache bloat).
 
 == Best Practices ==
 
-* **Use `WrapObjectName()`:** When writing custom SQL, always use `sc.WrapObjectName("column_name")` to ensure your SQL remains portable.
-* **Avoid String Interpolation:** Use `AddParameterWithValue()` and let the dialect handle the parameter markers and naming.
-* **Trust `DbMode.Best`:** This mode uses the dialect system to auto-detect the optimal connection strategy for your specific database type.
+* '''Use <code>WrapObjectName()</code>:''' When writing custom SQL, always use <code>sc.WrapObjectName("column_name")</code> to ensure your SQL remains portable.
+* '''Avoid String Interpolation:''' Use <code>AddParameterWithValue()</code> and let the dialect handle the parameter markers and naming.
+* '''Trust <code>DbMode.Best</code>:''' This mode uses the dialect system to auto-detect the optimal connection strategy for your specific database type.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

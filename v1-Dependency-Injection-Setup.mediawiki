@@ -292,7 +292,7 @@ public static class TestServices
         
         services.AddSingleton<IDatabaseContext>(provider =>
         {
-            var factory = new FakeDbFactory(SupportedDatabase.Sqlite);
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
             return new DatabaseContext("Data Source=:memory:", factory);
         });
         
@@ -314,7 +314,7 @@ public class TestAuditValues : IAuditValues
 }
 
 // Test usage
-[Test]
+[Fact]
 public void TestWithDependencyInjection()
 {
     var services = new ServiceCollection()
@@ -392,7 +392,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
 // Usage in tests
 public class UserServiceTests : IntegrationTestBase
 {
-    [Test]  
+    [Fact]  
     public async Task TestUserCrud()
     {
         var helper = Services.GetRequiredService<IEntityHelper<User, long>>();
@@ -596,22 +596,22 @@ public interface IUnitOfWork : IAsyncDisposable
 public class UnitOfWork : IUnitOfWork
 {
     private readonly ITransactionContext _transaction;
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IAuditValueResolver? _auditResolver;
     private readonly Dictionary<Type, object> _repositories = new();
-    
-    public UnitOfWork(IDatabaseContext context, IServiceProvider serviceProvider)
+
+    public UnitOfWork(IDatabaseContext context, IAuditValueResolver? auditResolver = null)
     {
         _transaction = context.BeginTransaction();
-        _serviceProvider = serviceProvider;
+        _auditResolver = auditResolver;
     }
-    
+
     public IRepository<TEntity, TRowId> GetRepository<TEntity, TRowId>() where TEntity : class, new()
     {
         var type = typeof(IRepository<TEntity, TRowId>);
-        
+
         if (!_repositories.TryGetValue(type, out var repository))
         {
-            var helper = new EntityHelper<TEntity, TRowId>(_transaction, _serviceProvider);
+            var helper = new EntityHelper<TEntity, TRowId>(_transaction, _auditResolver);
             repository = new Repository<TEntity, TRowId>(helper);
             _repositories[type] = repository;
         }

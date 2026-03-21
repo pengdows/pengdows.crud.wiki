@@ -66,7 +66,7 @@ var helper = new EntityHelper<User, Guid>(context, auditValueResolver);
 == Audit Handling ==
 
 * Fields marked with <code>[CreatedBy]</code>, <code>[CreatedOn]</code>, etc. are auto-filled
-* Uses registered <code>IAuditContextProvider<T></code> from DI
+* Uses registered <code>IAuditValueResolver</code> passed to the constructor
 * Populated on insert or update
 * All timestamps assumed to be UTC
 

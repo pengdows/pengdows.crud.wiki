@@ -1,0 +1,38 @@
+= Batch Operations =
+
+<code>pengdows.crud</code> 2.0 provides a complete suite of batch operations for high-performance data insertion and modification.
+
+== Key Features ==
+
+* '''Automatic Chunking:''' Operations are automatically chunked to respect the dialect's <code>MaxParameterLimit</code> (with safety headroom).
+* '''Null Inlining:''' NULL values are inlined in the SQL rather than parameterized, saving parameter slots for other values.
+* '''Audit Support:''' <code>IAuditValueResolver</code> is called once per batch, and the same values are applied to all entities in that batch.
+* '''Optimistic Concurrency:''' <code>[Version]</code> columns are supported and incremented correctly in batch updates.
+* '''Dialect-Specific Optimization:'''
+    * <code>UPDATE FROM VALUES</code> (PostgreSQL, Snowflake)
+    * <code>MERGE</code> (SQL Server, Oracle)
+    * <code>ON DUPLICATE KEY</code> (MySQL, MariaDB)
+
+== Convenience Methods ==
+
+Both <code>TableGateway<T, TId></code> and <code>PrimaryKeyTableGateway<T></code> expose:
+
+* <code>BatchCreateAsync(entities)</code>
+* <code>BatchUpdateAsync(entities)</code>
+* <code>BatchUpsertAsync(entities)</code>
+* <code>BatchDeleteAsync(entities)</code>
+
+== Build-First Batching ==
+
+For inspection or custom execution, you can use the <code>BuildBatch*</code> methods:
+
+* <code>BuildBatchCreate</code>
+* <code>BuildBatchUpdate</code>
+* <code>BuildBatchUpsert</code>
+* <code>BuildBatchDelete</code>
+
+These return <code>IReadOnlyList<ISqlContainer></code>, where each container represents one chunk of the batch.
+
+== Performance Note ==
+
+Batch operations are significantly faster than individual operations for large datasets because they reduce the number of round-trips to the database and allow the provider to optimize execution.

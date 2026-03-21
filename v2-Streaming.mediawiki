@@ -1,0 +1,28 @@
+= Streaming =
+
+<code>pengdows.crud</code> 2.0 introduces memory-efficient streaming for large result sets using <code>IAsyncEnumerable<TEntity></code>.
+
+== Key Methods ==
+
+* '''<code>LoadStreamAsync(sc)</code>''': Streams results from a custom <code>ISqlContainer</code>.
+* '''<code>RetrieveStreamAsync(ids)</code>''': Streams entities by row IDs (available in <code>TableGateway<T, TId></code>).
+
+== Why Use Streaming? ==
+
+* '''Memory Efficiency:''' Avoids buffering the entire result set into a <code>List<T></code>.
+* '''Row-by-Row Processing:''' Process rows as they arrive from the database.
+* '''Cancellation Support:''' Full <code>CancellationToken</code> support throughout the stream.
+
+== Usage Example ==
+
+<source lang="csharp">
+await foreach (var order in gateway.RetrieveStreamAsync(orderIds, cancellationToken: cts.Token))
+{
+    await ProcessOrderAsync(order);
+    if (shouldStop) break; // Disposes the reader and stops fetching
+}
+</source>
+
+== Implementation Details ==
+
+Streaming uses <code>ITrackedReader</code> internally to hold the database connection open while the stream is being enumerated. When you break from the enumeration or complete it, the reader is disposed and the connection is returned to the pool.

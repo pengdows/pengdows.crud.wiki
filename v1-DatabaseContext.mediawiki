@@ -13,7 +13,7 @@ The <code>DatabaseContext</code> is the core configuration and execution contain
 
 <code>DatabaseContext</code> provides:
 <source lang="csharp">
-await using var tx = await context.BeginTransactionAsync();
+using var tx = context.BeginTransaction();
 </source>
 
 * A transaction is represented by a <code>TransactionContext</code>
@@ -21,7 +21,7 @@ await using var tx = await context.BeginTransactionAsync();
 * When disposed without commit, the transaction is rolled back automatically
 
 === No Nested Transactions ===
-Nested transactions are not supported. If you call <code>BeginTransactionAsync()</code> while already in a transaction, the call will throw.
+Nested transactions are not supported. If you call <code>BeginTransaction()</code> while already in a transaction, the call will throw.
 
 == SqlContainer Lifecycle ==
 
@@ -38,10 +38,10 @@ await using var reader = await sc.ExecuteReaderAsync();
 
 Inside a transaction:
 <source lang="csharp">
-await using var tx = await context.BeginTransactionAsync();
+using var tx = context.BeginTransaction();
 var sc = tx.CreateSqlContainer();
 await sc.ExecuteNonQueryAsync(); // runs inside the transaction
-await tx.CommitAsync();
+tx.Commit();
 </source>
 
 == Connection Handling ==

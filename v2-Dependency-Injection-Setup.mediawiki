@@ -1,6 +1,6 @@
 = Dependency Injection Setup =
 
-pengdows.crud 2.0 is designed for modern .NET 8+ applications, leveraging **Singletons** and **Keyed Services** to achieve maximum performance and resource efficiency.
+pengdows.crud 2.0 is designed for modern .NET 8+ applications, leveraging '''Singletons''' and '''Keyed Services''' to achieve maximum performance and resource efficiency.
 
 == Core Lifecycle Rules ==
 
@@ -8,11 +8,11 @@ The most important change in 2.0 is the lifecycle of the core components:
 
 * '''DatabaseContext: Singleton''' — Acts as a long-lived execution coordinator. Register one per connection string.
 * '''TableGateway: Singleton''' — Stateless and thread-safe. Caches compiled IL accessors for the lifetime of the application.
-* '''IAuditValueResolver: Scoped/Singleton''' — Usually Scoped for web apps (to access `HttpContext`) or Singleton for background services.
+* '''IAuditValueResolver: Scoped/Singleton''' — Usually Scoped for web apps (to access <code>HttpContext</code>) or Singleton for background services.
 
 == Basic ASP.NET Core Setup ==
 
-To get started, register your database provider and the context in `Program.cs`.
+To get started, register your database provider and the context in <code>Program.cs</code>.
 
 <source lang="csharp">
 var builder = WebApplication.CreateBuilder(args);
@@ -41,7 +41,7 @@ builder.Services.AddSingleton<ITableGateway<User, long>, TableGateway<User, long
 
 == Using DbDataSource (Recommended) ==
 
-If your provider supports `DbDataSource` (like `NpgsqlDataSource`), it is the recommended way to register your connection source for better performance and shared state.
+If your provider supports <code>DbDataSource</code> (like <code>NpgsqlDataSource</code>), it is the recommended way to register your connection source for better performance and shared state.
 
 <source lang="csharp">
 builder.Services.AddSingleton(sp => new NpgsqlDataSourceBuilder(connString).Build());
@@ -54,7 +54,7 @@ builder.Services.AddSingleton<IDatabaseContext>(sp => {
 
 == Auditing and Security Context ==
 
-For web applications, the `IAuditValueResolver` should be registered as **Scoped** to ensure it has access to the current request's user.
+For web applications, the <code>IAuditValueResolver</code> should be registered as '''Scoped''' to ensure it has access to the current request's user.
 
 <source lang="csharp">
 builder.Services.AddHttpContextAccessor();
@@ -67,7 +67,7 @@ builder.Services.AddSingleton<ITableGateway<Order, long>, TableGateway<Order, lo
 
 == Multi-Tenancy Setup ==
 
-2.0 uses the `ITenantContextRegistry` to manage physical database separation per tenant.
+2.0 uses the <code>ITenantContextRegistry</code> to manage physical database separation per tenant.
 
 <source lang="csharp">
 // 1. Register multiple provider factories
@@ -90,7 +90,7 @@ public class MyService(ITenantContextRegistry tenancy) {
 
 == Testing Configuration ==
 
-For unit tests, replace the real `DbProviderFactory` with `fakeDbFactory`.
+For unit tests, replace the real <code>DbProviderFactory</code> with <code>fakeDbFactory</code>.
 
 <source lang="csharp">
 public void SetupTests(IServiceCollection services) {
@@ -107,10 +107,10 @@ public void SetupTests(IServiceCollection services) {
 
 == Why the Singleton Change? ==
 
-In 1.0, `EntityHelper` was often registered as Scoped. In 2.0, moving to **Singleton** for `TableGateway` provides several benefits:
-* **Memory Efficiency:** Compiled IL delegates and mapping metadata are only created once per application.
-* **Warm-up Speed:** The "first-call penalty" only happens once.
-* **Thread Safety:** `TableGateway` is designed to be fully thread-safe, making it perfect for high-concurrency environments.
+In 1.0, <code>EntityHelper</code> was often registered as Scoped. In 2.0, moving to '''Singleton''' for <code>TableGateway</code> provides several benefits:
+* '''Memory Efficiency:''' Compiled IL delegates and mapping metadata are only created once per application.
+* '''Warm-up Speed:''' The "first-call penalty" only happens once.
+* '''Thread Safety:''' <code>TableGateway</code> is designed to be fully thread-safe, making it perfect for high-concurrency environments.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

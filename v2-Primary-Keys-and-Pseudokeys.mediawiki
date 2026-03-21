@@ -1,6 +1,6 @@
 = Primary Keys vs Surrogate Keys: The Performance Impact =
 
-In pengdows.crud 2.0, we maintain a strict architectural distinction between **Business Identity** and **System Identity**. Conflating these concepts is one of the most common causes of long-term database performance degradation.
+In pengdows.crud 2.0, we maintain a strict architectural distinction between '''Business Identity''' and '''System Identity'''. Conflating these concepts is one of the most common causes of long-term database performance degradation.
 
 == The Core Problem ==
 
@@ -14,7 +14,7 @@ CREATE TABLE users (
 );
 </source>
 
-**Problem:** You are treating a system convenience (auto-increment ID) as the primary business identity. This often leads to unnecessary joins, index fragmentation, and poor cache locality.
+'''Problem:''' You are treating a system convenience (auto-increment ID) as the primary business identity. This often leads to unnecessary joins, index fragmentation, and poor cache locality.
 
 == The Three Concepts You Must Separate ==
 
@@ -30,11 +30,11 @@ CREATE TABLE users (
 
 == Primary Keys: Business Identity ==
 
-A **Primary Key** is the candidate key you choose to represent the record's core identity. This should reflect the "reason for the row's existence."
+A '''Primary Key''' is the candidate key you choose to represent the record's core identity. This should reflect the "reason for the row's existence."
 
-* **In pengdows.crud:** Marked with the <code>[PrimaryKey]</code> attribute. 
-* **Composite Keys:** Supported by providing an order, e.g., <code>[PrimaryKey(1)]</code>, <code>[PrimaryKey(2)]</code>.
-* **Usage:** Used by <code>TableGateway.RetrieveOneAsync(TEntity)</code> for natural key lookups and by <code>Upsert</code> for conflict detection.
+* '''In pengdows.crud:''' Marked with the <code>[PrimaryKey]</code> attribute. 
+* '''Composite Keys:''' Supported by providing an order, e.g., <code>[PrimaryKey(1)]</code>, <code>[PrimaryKey(2)]</code>.
+* '''Usage:''' Used by <code>TableGateway.RetrieveOneAsync(TEntity)</code> for natural key lookups and by <code>Upsert</code> for conflict detection.
 
 <source lang="csharp">
 public class User {
@@ -51,18 +51,18 @@ public class User {
 
 == Surrogate Keys (Pseudo Keys): System Identity ==
 
-A **Surrogate Key** (or Pseudo Key) is a synthetic identifier that exists purely for stable database references.
+A '''Surrogate Key''' (or Pseudo Key) is a synthetic identifier that exists purely for stable database references.
 
-* **Characteristics:** Stable over time (never changes), single column, no business meaning.
-* **In pengdows.crud:** Marked with the <code>[Id]</code> attribute.
-* **Writability:** 
+* '''Characteristics:''' Stable over time (never changes), single column, no business meaning.
+* '''In pengdows.crud:''' Marked with the <code>[Id]</code> attribute.
+* '''Writability:''' 
 ** <code>[Id(false)]</code>: Database generates the value (Identity/Serial).
 ** <code>[Id]</code> or <code>[Id(true)]</code>: Client provides the value (e.g., UUIDv7).
-* **Usage:** Used by <code>TableGateway<T, TId></code> for all single-row operations (Retrieve by ID, Delete by ID).
+* '''Usage:''' Used by <code>TableGateway<T, TId></code> for all single-row operations (Retrieve by ID, Delete by ID).
 
 == UUIDv7: The Best of Both Worlds ==
 
-For distributed systems or high-throughput environments, **UUIDv7** is the recommended surrogate key. Unlike random UUIDv4, UUIDv7 is **time-ordered**, which prevents index fragmentation and preserves cache locality.
+For distributed systems or high-throughput environments, '''UUIDv7''' is the recommended surrogate key. Unlike random UUIDv4, UUIDv7 is '''time-ordered''', which prevents index fragmentation and preserves cache locality.
 
 === pengdows.crud's Built-in UUIDv7 Generator ===
 
@@ -78,10 +78,10 @@ var id = Uuid7Optimized.NewUuid7();
 if (Uuid7Optimized.TryNewUuid7(out var uuid)) { ... }
 </source>
 
-**Key Features:**
-* **Lock-Free:** Uses thread-local state to eliminate contention.
-* **High Throughput:** Up to 4,096 IDs per millisecond per thread.
-* **Clock Drift Handling:** Managed via configurable <code>Uuid7Options</code> (PTP, NTP, or SingleInstance modes).
+'''Key Features:'''
+* '''Lock-Free:''' Uses thread-local state to eliminate contention.
+* '''High Throughput:''' Up to 4,096 IDs per millisecond per thread.
+* '''Clock Drift Handling:''' Managed via configurable <code>Uuid7Options</code> (PTP, NTP, or SingleInstance modes).
 
 == Database Engine Differences ==
 
@@ -103,7 +103,7 @@ if (Uuid7Optimized.TryNewUuid7(out var uuid)) { ... }
 Using <code>NEWID()</code> or <code>UUID()</code> as a primary key in SQL Server or MySQL causes massive page splits and fragmentation.
 
 === ✅ Better Approach: Separate Concerns ===
-**SQL Server Example:**
+'''SQL Server Example:'''
 <source lang="sql">
 CREATE TABLE dbo.Users(
   Id UNIQUEIDENTIFIER DEFAULT NEWSEQUENTIALID(),
@@ -118,11 +118,11 @@ CREATE CLUSTERED INDEX CX_Users_CreatedUtc ON dbo.Users(CreatedUtc);
 
 == Best Practices ==
 
-# **Separate identity from clustering** - They serve different purposes.
-# **Use business keys as Primary Keys** - Model reality, not system convenience.
-# **Use surrogate keys for Foreign Keys** - Ensure stable references.
-# **Store UUIDs efficiently** - Use <code>BINARY(16)</code> (MySQL) or <code>uuid</code> (Postgres), never <code>CHAR(36)</code>.
-# **Avoid random clustering** - Always use time-ordered IDs like UUIDv7 or <code>NEWSEQUENTIALID()</code>.
+# '''Separate identity from clustering''' - They serve different purposes.
+# '''Use business keys as Primary Keys''' - Model reality, not system convenience.
+# '''Use surrogate keys for Foreign Keys''' - Ensure stable references.
+# '''Store UUIDs efficiently''' - Use <code>BINARY(16)</code> (MySQL) or <code>uuid</code> (Postgres), never <code>CHAR(36)</code>.
+# '''Avoid random clustering''' - Always use time-ordered IDs like UUIDv7 or <code>NEWSEQUENTIALID()</code>.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]
