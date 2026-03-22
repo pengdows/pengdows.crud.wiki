@@ -103,6 +103,6 @@ public class Order {
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]
-* [[v2-Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]
+* [[Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]
 * [[v2-Audit-Handling|Audit Handling]]
 * [[v2-Type-System|Advanced Type System]]

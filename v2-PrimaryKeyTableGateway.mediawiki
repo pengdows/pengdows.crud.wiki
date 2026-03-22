@@ -7,7 +7,7 @@
 * Entity has <code>[PrimaryKey]</code> columns but '''no''' <code>[Id]</code> column → use <code>PrimaryKeyTableGateway<TEntity></code>
 * Entity has an <code>[Id]</code> column (with or without <code>[PrimaryKey]</code>) → use <code>TableGateway<TEntity, TRowID></code> instead
 
-See [[v2-Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]] for the full decision tree.
+See [[Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]] for the full decision tree.
 
 == Constructor ==
 
@@ -113,5 +113,5 @@ await gateway.BatchDeleteAsync(new[] { item });
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway]]
-* [[v2-Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]]
+* [[Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]]
 * [[v2-Batch-Operations|Batch Operations]]

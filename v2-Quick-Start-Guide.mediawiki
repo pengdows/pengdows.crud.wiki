@@ -156,4 +156,4 @@ public async ValueTask ProcessOrder(IDatabaseContext context, Product product)
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]
 * [[v2-Transactions|Transactions & Isolation Profiles]]
-* [[v2-Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]
+* [[Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]

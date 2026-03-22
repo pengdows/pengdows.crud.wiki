@@ -1,5 +1,8 @@
 == [[Home|Home]] ==
 
+=== Foundational Concepts ===
+* [[Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]
+
 === Version 2.0 (Latest) ===
 
 * [[v2-Home|v2 Home]]
@@ -13,7 +16,6 @@
 * [[v2-Dependency-Injection-Setup|Dependency Injection Setup]]
 * [[v2-Connection-Management-and-DbMode|Connection & DbMode]]
 * [[v2-Dialects|Dialects & Portability]]
-* [[v2-Primary-Keys-and-Pseudokeys|Primary Keys & Pseudokeys]]
 * [[v2-Transactions|Transactions]]
 * [[v2-Exception-Handling|Exception Handling]]
 * [[v2-Type-System|Advanced Type System]]

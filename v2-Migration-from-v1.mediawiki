@@ -67,7 +67,7 @@ Choice guide:
 * Entity has an <code>[Id]</code> property → use <code>TableGateway&lt;TEntity, TRowID&gt;</code>
 * Entity has only <code>[PrimaryKey]</code> properties and no <code>[Id]</code> → use <code>PrimaryKeyTableGateway&lt;TEntity&gt;</code>
 
-See [[v2-Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]] for the full decision tree.
+See [[Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]] for the full decision tree.
 
 === CRUD method signatures: IDatabaseContext parameter removed ===
 

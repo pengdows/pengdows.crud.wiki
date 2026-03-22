@@ -406,4 +406,4 @@ public class UserProfile
 * [[v1-Type Coercion]] — How types are converted between .NET and database
 * [[v1-Audit Handling]] — Configuring automatic audit field population
 * [[v1-Quick Start Guide]] — Basic attribute usage examples
-* [[v1-Primary Keys and Pseudokeys]] — Design philosophy for keys
+* [[Primary-Keys-and-Pseudokeys]] — Design philosophy for keys

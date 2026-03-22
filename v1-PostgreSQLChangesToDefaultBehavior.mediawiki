@@ -206,6 +206,6 @@ PostgreSQL has excellent SQL standard compliance that improves with each version
 == Related Documentation ==
 
 * [[v1-Supported Databases]] - Full database compatibility matrix
-* [[v1-Primary Keys and Pseudokeys]] - Business vs surrogate key design patterns
+* [[Primary-Keys-and-Pseudokeys]] - Business vs surrogate key design patterns
 * [[v1-Connection Management and DbMode]] - PostgreSQL connection strategies
 * [https://www.postgresql.org/docs/current/runtime-config-client.html PostgreSQL Client Configuration Documentation]

@@ -1,6 +1,6 @@
 = Primary Keys vs Surrogate Keys: The Performance Impact =
 
-In pengdows.crud 2.0, we maintain a strict architectural distinction between '''Business Identity''' and '''System Identity'''. Conflating these concepts is one of the most common causes of long-term database performance degradation.
+In pengdows.crud, we maintain a strict architectural distinction between '''Business Identity''' and '''System Identity'''. Conflating these concepts is one of the most common causes of long-term database performance degradation.
 
 == The Core Problem ==
 
@@ -34,7 +34,7 @@ A '''Primary Key''' is the candidate key you choose to represent the record's co
 
 * '''In pengdows.crud:''' Marked with the <code>[PrimaryKey]</code> attribute. 
 * '''Composite Keys:''' Supported by providing an order, e.g., <code>[PrimaryKey(1)]</code>, <code>[PrimaryKey(2)]</code>.
-* '''Usage:''' Used by <code>TableGateway.RetrieveOneAsync(TEntity)</code> for natural key lookups and by <code>Upsert</code> for conflict detection.
+* '''Usage:''' Used for natural key lookups and by <code>Upsert</code> for conflict detection.
 
 <source lang="csharp">
 public class User {
@@ -58,7 +58,7 @@ A '''Surrogate Key''' (or Pseudo Key) is a synthetic identifier that exists pure
 * '''Writability:''' 
 ** <code>[Id(false)]</code>: Database generates the value (Identity/Serial).
 ** <code>[Id]</code> or <code>[Id(true)]</code>: Client provides the value (e.g., UUIDv7).
-* '''Usage:''' Used by <code>TableGateway<T, TId></code> for all single-row operations (Retrieve by ID, Delete by ID).
+* '''Usage:''' Used for all single-row operations (Retrieve by ID, Delete by ID).
 
 == UUIDv7: The Best of Both Worlds ==
 
@@ -125,6 +125,8 @@ CREATE CLUSTERED INDEX CX_Users_CreatedUtc ON dbo.Users(CreatedUtc);
 # '''Avoid random clustering''' - Always use time-ordered IDs like UUIDv7 or <code>NEWSEQUENTIALID()</code>.
 
 == Related Pages ==
-* [[v2-TableGateway|TableGateway (Core)]]
-* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
-* [[v2-Audit-Handling|Audit Handling]]
+* [[Home|Documentation Home]]
+* [[v2-TableGateway|TableGateway (v2 Core)]]
+* [[v1-EntityHelper|EntityHelper (v1 Core)]]
+* [[v2-Connection-Management-and-DbMode|Connection & DbMode (v2)]]
+* [[v1-Connection-Management-and-DbMode|Connection Management (v1)]]

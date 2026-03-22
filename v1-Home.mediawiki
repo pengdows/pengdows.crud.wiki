@@ -93,7 +93,7 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 
 * Be explicit. Don’t assume things will “just work” across databases.
 * Use everything from the provider possible, to prevent lock-in.  This includes DataSourceInformation, creating everything using DbProviderFactory, and more.
-* [[v1-Primary-Keys-and-Pseudokeys|Primary keys aren't the same thing as pseudokeys]].
+* [[Primary-Keys-and-Pseudokeys|Primary keys aren't the same thing as pseudokeys]].
 * Audit everything. Log in UTC.
 * Connections are precious: open late, close early.
 * Transactions should enforce minimum isolation levels.
@@ -251,7 +251,7 @@ It uses objects to store your data in a typesafe way, and it uses those objects,
 * [[v1-Connection Management and DbMode]] — Fine-grained connection lifecycle control
 * [[v1-Type Coercion]] — How DB types map to POCOs
 * [[v1-Audit Handling]] — Timestamps and user tracking
-* [[v1-Primary Keys and Pseudokeys]] — Schema design philosophy
+* [[Primary-Keys-and-Pseudokeys]] — Schema design philosophy
 * [[v1-ExtendingEntityHelper|Extending EntityHelper<TEntity,TRowID>]] — Custom finders, reusable helpers
 * [[v1-Supported Databases]] — Compatibility matrix and caveats
 * [[v1-Security Practices]]
