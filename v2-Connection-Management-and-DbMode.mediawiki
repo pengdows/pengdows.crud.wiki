@@ -18,15 +18,15 @@ To maximize performance and scalability, pengdows.crud adheres to a strict resou
 {| class="wikitable"
 ! Mode !! Value !! Description !! Best For
 |-
-| <code>Standard</code> | 0 | Each operation gets a fresh connection from the pool. | '''Production default''' for SQL Server, PostgreSQL, etc.
+| <code>Standard</code> || 0 || Each operation gets a fresh connection from the pool. || '''Production default''' for SQL Server, PostgreSQL, etc.
 |-
-| <code>KeepAlive</code> | 1 | Keeps a "sentinel" connection open to prevent database unload. | SQL Server LocalDB.
+| <code>KeepAlive</code> || 1 || Keeps a "sentinel" connection open to prevent database unload. || SQL Server LocalDB.
 |-
-| <code>SingleWriter</code> | 2 | '''New in 2.0:''' Uses a turnstile governor to serialize write tasks while allowing concurrent readers. | File-based SQLite, DuckDB.
+| <code>SingleWriter</code> || 2 || '''New in 2.0:''' Uses a turnstile governor to serialize write tasks while allowing concurrent readers. || File-based SQLite, DuckDB.
 |-
-| <code>SingleConnection</code> | 4 | All operations are serialized through one persistent connection. | SQLite <code>:memory:</code> databases, Unit Testing.
+| <code>SingleConnection</code> || 4 || All operations are serialized through one persistent connection. || SQLite <code>:memory:</code> databases, Unit Testing.
 |-
-| <code>Best</code> | 15 | '''Recommended:''' Automatically selects the optimal mode based on the connection string. | Most scenarios.
+| <code>Best</code> || 15 || '''Recommended:''' Automatically selects the optimal mode based on the connection string. || Most scenarios.
 |}
 
 == Key 2.0 Features ==
@@ -41,6 +41,26 @@ This prevents <code>SQLITE_BUSY</code> errors while maintaining high read throug
 2.0 introduces first-class support for <code>DbDataSource</code> (e.g., <code>NpgsqlDataSource</code>). When a <code>DbDataSource</code> is provided or detected, the framework leverages it for:
 * '''Better Performance:''' Shared prepared statement caching.
 * '''Efficiency:''' Improved connection creation and management compared to the traditional <code>DbProviderFactory</code>.
+
+==== Does my provider support DbDataSource? ====
+
+Check whether the provider package exposes a concrete <code>DbDataSource</code> subclass:
+
+{| class="wikitable"
+! Provider !! DbDataSource type !! Notes
+|-
+| PostgreSQL (Npgsql) || <code>NpgsqlDataSource</code> || Fully supported. Preferred over factory pattern.
+|-
+| SQL Server (Microsoft.Data.SqlClient) || Not available || Use <code>DbProviderFactory</code> / connection string instead.
+|-
+| MySQL (MySqlConnector) || <code>MySqlDataSource</code> || Supported as of MySqlConnector 2.x.
+|-
+| SQLite (Microsoft.Data.Sqlite) || Not available || Use connection string.
+|-
+| Oracle (Oracle.ManagedDataAccess) || Not available || Use connection string.
+|}
+
+If your provider does not expose a <code>DbDataSource</code>, use the <code>DbProviderFactory</code> + connection string registration shown in the [[v2-Dependency-Injection-Setup|Dependency Injection Setup]] page.
 
 === 3. Read/Write Sourcing ===
 You can now provide a dedicated <code>ReadOnlyConnectionString</code> in the <code>DatabaseContextConfiguration</code>. If provided:

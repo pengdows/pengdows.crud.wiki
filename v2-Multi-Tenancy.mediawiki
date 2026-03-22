@@ -76,12 +76,38 @@ public class OrderService
 }
 </source>
 
+== Clean Shutdown (IAsyncDisposable) ==
+
+<code>TenantContextRegistry</code> implements <code>IAsyncDisposable</code>. When the application shuts down, it must be disposed to drain all active tenant connection pools. ASP.NET Core's DI container handles this automatically for singleton services registered via <code>AddSingleton</code>, but if you manage the registry manually you must dispose it explicitly:
+
+<source lang="csharp">
+// In a hosted service or top-level application teardown:
+await using var registry = new TenantContextRegistry(resolver);
+
+// ... run application work ...
+
+// Disposal drains all cached DatabaseContext instances,
+// closing their connection pools gracefully.
+// (No explicit call needed here — 'await using' handles it.)
+</source>
+
+If you resolve it from the DI container directly:
+
+<source lang="csharp">
+// In Program.cs, after app.Run() returns:
+var registry = app.Services.GetRequiredService<ITenantContextRegistry>();
+if (registry is IAsyncDisposable ad)
+    await ad.DisposeAsync();
+</source>
+
+In practice, <code>IHost.StopAsync()</code> (called by <code>app.Run()</code> on shutdown) disposes all <code>IAsyncDisposable</code> singletons automatically, so the manual call above is only needed outside of a hosted application.
+
 == Best Practices ==
 
 * '''Use Keyed Services:''' Ensure the names returned by your <code>ITenantConnectionResolver</code> match the keys used when registering <code>DbProviderFactory</code>.
 * '''Monitor Tenant Counts:''' If you have a very large number of tenants, use the <code>maxTenantCount</code> cap and implement an eviction strategy using <code>Invalidate()</code>.
 * '''Singleton Lifecycle:''' The <code>TenantContextRegistry</code> should always be registered as a '''Singleton'''.
-* '''Clean Shutdown:''' The registry implements <code>IAsyncDisposable</code>. Ensure your application host disposes it correctly to close all active tenant connection pools.
+* '''Clean Shutdown:''' The registry implements <code>IAsyncDisposable</code>. Ensure your application host disposes it correctly to close all active tenant connection pools — see the section above.
 
 == Related Pages ==
 * [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]

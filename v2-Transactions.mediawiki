@@ -23,11 +23,11 @@ pengdows.crud solves this by mapping '''Isolation Profiles''' to the best availa
 {| class="wikitable"
 ! Profile !! Intent !! SQL Server !! PostgreSQL !! MySQL !! CockroachDB !! Snowflake
 |-
-| <code>SafeNonBlockingReads</code> | MVCC/Snapshot style. No dirty reads, no blocking. | <code>Snapshot</code> (if enabled) or <code>ReadCommitted</code> | <code>ReadCommitted</code> | <code>RepeatableRead</code> | <code>Serializable</code> | <code>ReadCommitted</code>
+| <code>SafeNonBlockingReads</code> || MVCC/Snapshot style. No dirty reads, no blocking. || <code>Snapshot</code> (if enabled) or <code>ReadCommitted</code> || <code>ReadCommitted</code> || <code>RepeatableRead</code> || <code>Serializable</code> || <code>ReadCommitted</code>
 |-
-| <code>StrictConsistency</code> | Fully isolated. Prevents phantoms. | <code>Serializable</code> | <code>Serializable</code> | <code>Serializable</code> | <code>Serializable</code> | <code>ReadCommitted</code> (Best available)
+| <code>StrictConsistency</code> || Fully isolated. Prevents phantoms. || <code>Serializable</code> || <code>Serializable</code> || <code>Serializable</code> || <code>Serializable</code> || <code>ReadCommitted</code> (Best available)
 |-
-| <code>FastWithRisks</code> | Dirty reads. Performance at the cost of correctness. | <code>ReadUncommitted</code> | <code>ReadCommitted</code> (No dirty reads) | <code>ReadUncommitted</code> | <code>Serializable</code> | <code>ReadCommitted</code>
+| <code>FastWithRisks</code> || Dirty reads. Performance at the cost of correctness. || <code>ReadUncommitted</code> || <code>ReadCommitted</code> (No dirty reads) || <code>ReadUncommitted</code> || <code>Serializable</code> || <code>ReadCommitted</code>
 |}
 
 === Why use Profiles? ===

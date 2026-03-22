@@ -77,8 +77,10 @@ public async ValueTask<List<OrderSummary>> GetUserOrderSummaries(Guid userId)
     ");
 
     var results = new List<OrderSummary>();
-    await using var reader = await LoadStreamAsync(sc).GetAsyncEnumerator();
-    // ... custom hydration logic ...
+    await foreach (var entity in LoadStreamAsync(sc))
+    {
+        // ... custom hydration / projection logic ...
+    }
     return results;
 }
 </source>
@@ -121,7 +123,7 @@ builder.Services.AddSingleton<IUserGateway>(sp => {
 
 * '''Inherit from <code>TableGateway</code>:''' This is the most efficient way to access the metadata and builder methods of the framework.
 * '''Use the 3 Tiers:''' Prefer building an <code>ISqlContainer</code> (Tier 1) and then loading it (Tier 2) to keep your logic clean and testable.
-* '''Portable SQL:''' Always use <code>sc.WrapObjectName()</code> and <code>sc.MakeParameterName()</code> to ensure your custom queries work across different database providers.
+* '''Portable SQL — always use <code>WrapObjectName()</code>:''' Different databases use different quoting conventions — SQL Server uses <code>[brackets]</code>, PostgreSQL and Oracle use <code>"double quotes"</code>, MySQL uses <code>`backticks`</code>. If you hard-code quotes (or skip them entirely), your custom query may break when switching providers or when a column name clashes with a reserved word. <code>sc.WrapObjectName("column_name")</code> delegates to the active dialect and produces the correct quoting automatically. Similarly, use <code>sc.MakeParameterName()</code> for parameter markers — SQL Server uses <code>@p1</code>, Oracle uses <code>:p1</code>, and positional providers use <code>$1</code>.
 * '''Return <code>ValueTask</code>:''' Align with the framework's performance goals by using <code>ValueTask</code> for all async operations.
 * '''Stay Stateless:''' Ensure your extended gateway remains stateless so it can be safely used as a Singleton.
 

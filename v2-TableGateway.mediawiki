@@ -1,6 +1,6 @@
-= TableGateway<TEntity, TId> =
+= TableGateway<TEntity, TRowID> =
 
-<code>TableGateway<TEntity, TId></code> is the successor to <code>EntityHelper</code> in pengdows.crud 2.0. It is a high-performance, stateless, and thread-safe singleton designed to manage all CRUD operations for a specific entity type.
+<code>TableGateway<TEntity, TRowID></code> is the successor to <code>EntityHelper</code> in pengdows.crud 2.0. It is a high-performance, stateless, and thread-safe singleton designed to manage all CRUD operations for a specific entity type.
 
 == Purpose ==
 
@@ -22,32 +22,80 @@
 <code>TableGateway</code> organizes its methods into three distinct tiers to provide maximum flexibility.
 
 === Tier 1: Build Methods ===
-These methods generate an <code>ISqlContainer</code> (SQL + Parameters) but do '''not''' perform any database I/O. Use these when you need to customize the query before execution.
 
-* <code>ISqlContainer BuildCreate(TEntity entity)</code> — Generates an <code>INSERT</code> statement.
-* <code>ISqlContainer BuildBaseRetrieve(string alias)</code> — Generates a <code>SELECT</code> statement with no <code>WHERE</code> clause (ideal starting point for custom queries).
-* <code>ISqlContainer BuildRetrieve(IEnumerable<TId> ids, string alias)</code> — Generates <code>SELECT ... WHERE id IN (...)</code>.
-* <code>ISqlContainer BuildDelete(TId id)</code> — Generates a <code>DELETE</code> statement.
-* <code>ISqlContainer BuildUpsert(TEntity entity)</code> — Generates a provider-specific <code>UPSERT</code> statement.
-* <code>ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity)</code> — Generates an <code>UPDATE</code> statement (Async because it may need to fetch the original row for change tracking).
+These methods generate an <code>ISqlContainer</code> (SQL + Parameters) but do '''not''' perform any database I/O. Use these when you need to customize the query before execution. An optional <code>IDatabaseContext? context</code> parameter is accepted by all build methods — pass a transaction context only when the command will execute within that transaction.
+
+* <code>ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null)</code> — Generates an <code>INSERT</code> statement.
+* <code>ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null)</code> — Generates a <code>SELECT</code> statement with no <code>WHERE</code> clause (ideal starting point for custom queries).
+* <code>ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IDatabaseContext? context = null)</code> — Same as above but appends additional projected expressions (e.g. joined columns) to the SELECT list.
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, string alias, IDatabaseContext? context = null)</code> — Generates <code>SELECT ... WHERE id IN (...)</code> by pseudo key list, with table alias.
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, IDatabaseContext? context = null)</code> — Same without alias.
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, string alias, IDatabaseContext? context = null)</code> — Generates <code>SELECT ... WHERE [PrimaryKey] IN (...)</code> by entity list.
+* <code>ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, IDatabaseContext? context = null)</code> — Same without alias.
+* <code>ISqlContainer BuildDelete(TRowID id, IDatabaseContext? context = null)</code> — Generates a <code>DELETE</code> statement.
+* <code>ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null)</code> — Generates a provider-specific <code>UPSERT</code> statement.
+* <code>ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Generates an <code>UPDATE</code> statement (async because it may reload the original row).
+* <code>ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Same with explicit reload control.
+
+'''Batch build methods''' (return <code>IReadOnlyList<ISqlContainer></code>, one container per chunk):
+
+* <code>IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null)</code>
+* <code>IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null)</code>
+* <code>IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null)</code>
+* <code>IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IDatabaseContext? context = null)</code> — delete by pseudo keys
+* <code>IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null)</code> — delete by entity primary keys
 
 === Tier 2: Load Methods ===
+
 These methods take a pre-built <code>ISqlContainer</code> and execute it against the database.
 
-* <code>ValueTask<TEntity?> LoadSingleAsync(ISqlContainer container)</code> — Returns the first matching row or null.
-* <code>ValueTask<List<TEntity>> LoadListAsync(ISqlContainer container)</code> — Returns a list of all matching rows.
-* <code>IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer container)</code> — Streams rows from the database (memory-efficient for large datasets).
+* <code>ValueTask<TEntity?> LoadSingleAsync(ISqlContainer sc)</code> — Returns the first matching row or null.
+* <code>ValueTask<TEntity?> LoadSingleAsync(ISqlContainer sc, CancellationToken ct)</code>
+* <code>ValueTask<List<TEntity>> LoadListAsync(ISqlContainer sc)</code> — Returns a list of all matching rows.
+* <code>ValueTask<List<TEntity>> LoadListAsync(ISqlContainer sc, CancellationToken ct)</code>
+* <code>IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc)</code> — Streams rows from the database (memory-efficient for large datasets).
+* <code>IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc, CancellationToken ct)</code>
 
 === Tier 3: Convenience Methods ===
+
 These methods combine building and executing in a single call for common operations.
 
-* <code>ValueTask<bool> CreateAsync(TEntity entity)</code> — Inserts the entity; returns true if successful.
-* <code>ValueTask<int> UpdateAsync(TEntity entity)</code> — Updates the entity; returns the number of affected rows.
-* <code>ValueTask<int> DeleteAsync(TId id)</code> — Deletes by <code>[Id]</code>; returns the number of affected rows.
-* <code>ValueTask<int> UpsertAsync(TEntity entity)</code> — Performs an Upsert; returns the number of affected rows.
-* <code>ValueTask<TEntity?> RetrieveOneAsync(TId id)</code> — Fetches a single entity by its <code>[Id]</code>.
-* <code>ValueTask<TEntity?> RetrieveOneAsync(TEntity entityLookup)</code> — Fetches a single entity using its <code>[PrimaryKey]</code> columns.
-* <code>ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TId> ids)</code> — Fetches multiple entities by their <code>[Id]</code>.
+'''Single-entity operations:'''
+
+* <code>ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Inserts the entity; returns true if successful.
+* <code>ValueTask<int> UpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Updates the entity; returns the number of affected rows.
+* <code>ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+* <code>ValueTask<int> DeleteAsync(TRowID id, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Deletes by <code>[Id]</code>; returns the number of affected rows.
+* <code>ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Performs an upsert; returns the number of affected rows.
+* <code>ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Fetches a single entity by its <code>[Id]</code>.
+* <code>ValueTask<TEntity?> RetrieveOneAsync(TEntity entityLookup, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Fetches a single entity using its <code>[PrimaryKey]</code> columns.
+* <code>ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Fetches multiple entities by their <code>[Id]</code>.
+* <code>IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Streams entities by ID without materializing the full result set.
+
+'''List overloads that delegate to batch methods:'''
+
+These are convenience aliases — passing a collection to the single-entity method name simply calls the corresponding <code>Batch*Async</code> method. There is no separate implementation.
+
+* <code>ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code> — alias for <code>BatchCreateAsync</code>
+* <code>ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code> — alias for <code>BatchUpdateAsync</code>
+* <code>ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code> — alias for <code>BatchUpsertAsync</code>
+* <code>ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default)</code> — alias for <code>BatchDeleteAsync</code>
+* <code>ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code> — alias for <code>BatchDeleteAsync</code>
+
+'''Batch methods (execute directly):'''
+
+* <code>ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+* <code>ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+* <code>ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+* <code>ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+* <code>ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+
+=== Count Helpers ===
+
+* <code>ValueTask<long> CountAllAsync(IDatabaseContext? context = null)</code> — <code>SELECT COUNT(*)</code> of all rows.
+* <code>ValueTask<long> CountWhereAsync(string column, string value, bool isLike = false, IDatabaseContext? context = null)</code> — count with equality or LIKE filter.
+* <code>ValueTask<long> CountWhereNullAsync(string column, IDatabaseContext? context = null)</code> — count rows where column IS NULL.
+* <code>ValueTask<long> CountWhereEqualsAsync(string column, string value, string? andWhereNull = null, string? andWhereNotNull = null, IDatabaseContext? context = null)</code> — count with equality and optional null check on a second column.
 
 == Dependency Injection ==
 
@@ -62,7 +110,7 @@ If you extend <code>TableGateway</code> for custom queries (the recommended patt
 <pre>
 public class UserGateway : TableGateway<User, long>, IUserGateway
 {
-    public UserGateway(IDatabaseContext context, IAuditValueResolver resolver) 
+    public UserGateway(IDatabaseContext context, IAuditValueResolver resolver)
         : base(context, resolver) { }
 
     public async Task<List<User>> GetActiveUsersAsync()
@@ -81,12 +129,16 @@ services.AddSingleton<IUserGateway, UserGateway>();
 
 == Core Invariants ==
 
-* '''Required <code>[Id]</code>:''' Every entity must have exactly one property marked with <code>[Id]</code>.
-* '''UTC by Default:''' All <code>DateTime</code> and <code>DateTimeOffset</code> values are handled as UTC.
+* '''Required <code>[Id]</code>:''' Every entity used with <code>TableGateway</code> must have exactly one property marked with <code>[Id]</code>. For entities with only <code>[PrimaryKey]</code> columns, use <code>PrimaryKeyTableGateway</code> instead.
+* '''UTC by Default:''' All <code>DateTime</code> and <code>DateTimeOffset</code> values are handled as UTC. See [[v2-Type-System#Working_with_Timestamps_.28The_UTC_Policy.29|UTC Policy]] for details.
 * '''Audit Fields:''' If <code>[CreatedBy]</code> or <code>[LastUpdatedBy]</code> are used, an <code>IAuditValueResolver</code> must be provided.
-* '''Optimistic Concurrency:''' Use the <code>[Version]</code> attribute to enable automatic row version checking.
+* '''Optimistic Concurrency:''' Use the <code>[Version]</code> attribute to enable automatic row version checking. On Create, version is set to 1. On Update, it is incremented and a <code>WHERE version = @current</code> guard is added. If the UPDATE affects 0 rows (version mismatch), <code>ConcurrencyConflictException</code> is thrown.
+* '''Singleton Safety:''' <code>TableGateway</code> caches compiled property accessors and is fully thread-safe for concurrent use.
 
 == Related Pages ==
+* [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]]
+* [[v2-Batch-Operations|Batch Operations]]
+* [[v2-Streaming|Streaming]]
 * [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
 * [[v2-Audit-Handling|Audit Handling]]
 * [[v2-Type-System|Advanced Type System]]

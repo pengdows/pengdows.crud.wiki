@@ -18,3 +18,7 @@ Version 1.0 is the legacy version. Use this documentation if you are maintaining
 
 * '''Core API:''' [[v1-EntityHelper|EntityHelper]]
 * '''Status:''' Maintenance mode.
+
+----
+
+[[File:https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=&slug=pengdows&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff|link=https://buymeacoffee.com/pengdows]]

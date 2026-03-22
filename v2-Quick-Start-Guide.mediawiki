@@ -15,6 +15,8 @@ dotnet add package pengdows.crud.abstractions
 
 pengdows.crud uses attributes to map your C# classes to database tables. We recommend using '''UUIDv7''' for primary keys as it provides time-ordered, globally unique identifiers that are index-friendly.
 
+'''Tip:''' If you already have a database schema, skip the manual mapping below and use '''[[https://github.com/pengdows/pengdows.poco.mint|pengdows.poco.mint]]''' to generate your entity classes automatically from any supported database. It reads your schema and emits ready-to-use POCOs with all pengdows.crud attributes pre-populated.
+
 <source lang="csharp">
 using System.Data;
 using pengdows.crud;

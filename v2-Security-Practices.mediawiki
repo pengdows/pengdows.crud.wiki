@@ -1,0 +1,253 @@
+= Security Practices =
+
+pengdows.crud 2.0 is built with security as a core principle. This page outlines the security features and best practices for production deployments.
+
+== Built-In Security Features ==
+
+=== Parameterization Always ===
+* '''All''' SQL generation in <code>TableGateway</code> and <code>ISqlContainer</code> uses parameterized queries automatically.
+* No string concatenation or interpolation in SQL generation.
+* Parameters are properly typed and escaped by the underlying ADO.NET provider.
+* Works across all supported databases with provider-specific parameter syntax.
+
+<source lang="csharp">
+// ✅ Safe - automatically parameterized
+var sc = gateway.BuildBaseRetrieve("u");
+sc.Query.Append(" WHERE u.email = ");
+sc.Query.Append(sc.MakeParameterName("email"));
+sc.AddParameterWithValue("email", DbType.String, userInput);
+
+// ❌ Never do this - SQL injection risk
+sc.Query.Append($" WHERE u.email = '{userInput}'");  // DON'T DO THIS
+</source>
+
+=== Type Safety ===
+* Strong typing prevents many injection attacks.
+* <code>DbType</code> enforcement ensures proper parameter handling.
+* Automatic type coercion with validation for complex types like JSON and Arrays.
+* Enum parsing with configurable failure modes and <code>[EnumLiteral]</code> support.
+
+=== Connection Security ===
+* Secure connection string handling via ADO.NET providers.
+* Support for integrated authentication (Azure Managed Identity, Windows Auth) where available.
+* Connection pooling security through provider implementations.
+* No credential exposure in generated SQL, logs, or metrics.
+
+== Production Security Guidelines ==
+
+=== Connection Strings ===
+* Store connection strings in secure configuration (Azure Key Vault, AWS Secrets Manager, etc.).
+* Use integrated authentication when possible (Windows Authentication, Managed Identity).
+* Never embed credentials in source code.
+* Use least-privilege database accounts.
+
+<source lang="csharp">
+// ✅ Good - from secure configuration
+var connectionString = configuration.GetConnectionString("DefaultConnection");
+var context = new DatabaseContext(new DatabaseContextConfiguration {
+    ConnectionString = connectionString,
+    DbMode = DbMode.Best
+});
+</source>
+
+=== Audit Trail Security ===
+* All audit fields (CreatedBy, LastUpdatedBy) are populated server-side.
+* Audit context cannot be manipulated by client code.
+* Timestamps are always UTC server time, not client time.
+* Audit resolver implementation should validate user identity.
+
+<source lang="csharp">
+public class SecureAuditResolver : IAuditValueResolver
+{
+    private readonly IHttpContextAccessor _httpContext;
+    public SecureAuditResolver(IHttpContextAccessor httpContext) => _httpContext = httpContext;
+    
+    public IAuditValues Resolve()
+    {
+        var user = _httpContext.HttpContext?.User;
+        if (user?.Identity?.IsAuthenticated != true)
+            throw new UnauthorizedAccessException("User must be authenticated");
+            
+        return new AuditValues
+        {
+            UserId = user.FindFirstValue(ClaimTypes.NameIdentifier),
+            UtcNow = DateTime.UtcNow,
+            TimestampOffset = DateTimeOffset.UtcNow
+        };
+    }
+}
+</source>
+
+=== Input Validation ===
+* Validate all user inputs before passing to <code>TableGateway</code>.
+* Use data annotations (<code>[EmailAddress]</code>, <code>[StringLength]</code>) for basic validation.
+* Implement business rule validation in your domain layer.
+* pengdows.crud handles SQL injection prevention, not business logic validation.
+
+<source lang="csharp">
+public class User
+{
+    [Id(false)]
+    [Column("id", DbType.Int64)]
+    public long Id { get; set; }
+    
+    [Column("email", DbType.String)]
+    [EmailAddress]
+    [StringLength(255)]
+    public string Email { get; set; } = string.Empty;
+    
+    [Column("username", DbType.String)]
+    [RegularExpression(@"^[a-zA-Z0-9_-]{3,50}$")]
+    public string Username { get; set; } = string.Empty;
+}
+
+// Validate before database operations
+public async Task<User> CreateUserAsync(CreateUserRequest request)
+{
+    // Validate input
+    if (!ModelState.IsValid)
+        throw new ValidationException("Invalid user data");
+    
+    // Additional business validation
+    if (await _userGateway.RetrieveOneAsync(new User { Email = request.Email }) != null)
+        throw new BusinessException("Email already exists");
+    
+    var user = new User 
+    { 
+        Email = request.Email.ToLowerInvariant().Trim(),
+        Username = request.Username.Trim()
+    };
+    
+    await _userGateway.CreateAsync(user);
+    return user;
+}
+</source>
+
+== Database Security ==
+
+=== Principle of Least Privilege ===
+* Use database accounts with minimal necessary permissions.
+* Separate read and write connection strings where possible.
+* Use database roles and schemas to isolate permissions.
+* Regular permission audits.
+
+=== Row-Level Security ===
+pengdows.crud works well with database-native security features (like SQL Server RLS or Postgres Policies):
+
+<source lang="sql">
+-- Postgres RLS example
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY user_orders ON orders USING (user_id = current_setting('app.current_user_id')::uuid);
+</source>
+
+<source lang="csharp">
+// pengdows.crud queries respect RLS automatically
+var orders = await gateway.RetrieveAsync(orderIds);  // Only returns rows the user has access to
+</source>
+
+=== Encryption ===
+* Use encrypted connections (SSL/TLS) to database.
+* Consider transparent data encryption (TDE) for data at rest.
+* Encrypt sensitive columns using database features or application-level encryption.
+
+== Multi-Tenant Security ==
+
+=== Tenant Isolation ===
+* Use pengdows.crud's built-in <code>ITenantContextRegistry</code>.
+* Validate tenant access in your <code>ITenantConnectionResolver</code>.
+* Never trust client-provided tenant identifiers.
+
+<source lang="csharp">
+public class SecureTenantResolver : ITenantConnectionResolver
+{
+    private readonly IHttpContextAccessor _httpContext;
+    public SecureTenantResolver(IHttpContextAccessor httpContext) => _httpContext = httpContext;
+    
+    public IDatabaseContextConfiguration GetDatabaseContextConfiguration(string tenant)
+    {
+        // 1. Resolve the secure tenant ID (e.g., from JWT claims)
+        var secureTenantId = ResolveTenantId();
+        
+        // 2. Validate user has access to this specific tenant
+        if (secureTenantId != tenant)
+            throw new UnauthorizedAccessException("Tenant mismatch");
+
+        return new DatabaseContextConfiguration
+        {
+            ProviderName = SupportedDatabase.PostgreSql.ToString(),
+            ConnectionString = GetSecureConnectionString(tenant),
+            DbMode = DbMode.Best
+        };
+    }
+    
+    private string ResolveTenantId()
+    {
+        return _httpContext.HttpContext?.User?.FindFirstValue("tenant_id")
+            ?? throw new SecurityException("Tenant not specified");
+    }
+}
+</source>
+
+== Logging and Monitoring ==
+
+=== Security Event Logging ===
+* Log authentication and authorization failures.
+* Log unusual query patterns or large batch operations.
+* Use the <code>Metrics</code> property on <code>IDatabaseContext</code> to monitor contention and command timings.
+
+=== Query Monitoring ===
+* Set up alerts for bulk operations (<code>BatchDeleteAsync</code>).
+* Monitor <code>PeakOpenConnections</code> to detect potential pool saturation attacks.
+* Use the <code>MetricsUpdated</code> event to stream database telemetry to a secure monitoring sink.
+
+== Testing Security ==
+
+=== Security Test Scenarios ===
+<source lang="csharp">
+[Test]
+public async Task Should_PreventSqlInjection()
+{
+    var maliciousInput = "'; DROP TABLE Users; --";
+    
+    var sc = _userGateway.BuildBaseRetrieve("u");
+    sc.Query.Append(" WHERE u.email = ");
+    sc.Query.Append(sc.MakeParameterName("email"));
+    sc.AddParameterWithValue("email", DbType.String, maliciousInput);
+    
+    // Should not throw - input is safely parameterized
+    var users = await _userGateway.LoadListAsync(sc);
+    
+    // Verify table still exists and injection was prevented
+    var count = await _userGateway.CountAllAsync();
+    Assert.True(count >= 0);
+}
+</source>
+
+== Security Checklist ==
+
+=== Development ===
+- [ ] All user inputs validated before database operations.
+- [ ] Connection strings stored securely (Key Vault, environment variables).
+- [ ] Audit resolver validates user authentication.
+- [ ] No credentials in source code or configuration files.
+- [ ] <code>DatabaseContext</code> registered as a Singleton.
+
+=== Production ===
+- [ ] Database connections use least-privilege accounts.
+- [ ] SSL/TLS enabled for database connections.
+- [ ] Row-level security implemented where needed.
+- [ ] Security event logging configured.
+- [ ] Regular security audits and penetration testing.
+
+=== Multi-Tenant ===
+- [ ] Tenant resolution never trusts client input (use JWT claims).
+- [ ] User authorization validated for tenant access.
+- [ ] Tenant data isolation tested and verified.
+
+== Related Pages ==
+
+* [[v2-Audit-Handling|Audit Handling]]
+* [[v2-Dependency-Injection-Setup|Dependency Injection Setup]]
+* [[v2-Connection-Management-and-DbMode|Connection & DbMode]]
+* [[v2-Testing-with-FakeDb|Testing with FakeDb]]
+* [[v2-Multi-Tenancy|Multi-Tenancy]]

@@ -17,6 +17,7 @@
 * [[v2-Transactions|Transactions]]
 * [[v2-Exception-Handling|Exception Handling]]
 * [[v2-Type-System|Advanced Type System]]
+* [[v2-Security-Practices|Security Practices]]
 * [[v2-Audit-Handling|Audit Handling]]
 * [[v2-Multi-Tenancy|Multi-Tenancy]]
 * [[v2-Testing-with-FakeDb|Testing with FakeDb]]
@@ -35,3 +36,6 @@
 * [[v1-Type-Coercion|Type Coercion]]
 * [[v1-Supported-Databases|Supported Databases]]
 * [[v1-Testing-with-FakeDb|Testing with FakeDb]]
+
+----
+[[File:https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=&slug=pengdows&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff|link=https://buymeacoffee.com/pengdows]]

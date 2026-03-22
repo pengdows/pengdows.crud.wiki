@@ -54,14 +54,13 @@ builder.Services.AddSingleton<IDatabaseContext>(sp => {
 
 == Auditing and Security Context ==
 
-For web applications, the <code>IAuditValueResolver</code> should be registered as '''Scoped''' to ensure it has access to the current request's user.
+<code>IAuditValueResolver</code> must be registered as a '''Singleton''' because <code>TableGateway</code> is a Singleton — a Singleton cannot hold a Scoped dependency without capturing the first scope permanently (captive dependency). To access the current request user safely, implement the resolver using <code>IHttpContextAccessor</code> (itself a singleton backed by <code>AsyncLocal</code>) so that each call reads the ambient request context at execution time.
 
 <source lang="csharp">
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<IAuditValueResolver, MyWebAuditResolver>();
-
-// Note: Even though TableGateway is a Singleton, it resolves the 
-// Scoped IAuditValueResolver correctly at the moment of execution.
+// IAuditValueResolver is Singleton; it uses IHttpContextAccessor internally
+// to access HttpContext.User at the moment CreateAuditValues() is called.
+builder.Services.AddSingleton<IAuditValueResolver, HttpContextAuditValueResolver>();
 builder.Services.AddSingleton<ITableGateway<Order, long>, TableGateway<Order, long>>();
 </source>
 

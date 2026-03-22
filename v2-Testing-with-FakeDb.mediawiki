@@ -8,6 +8,7 @@ The <code>pengdows.crud.fakeDb</code> package provides a complete, high-performa
 * '''Result Simulation:''' Pre-configure results for <code>ExecuteScalar</code>, <code>ExecuteReader</code>, and <code>ExecuteNonQuery</code>.
 * '''Failure Injection:''' Simulate connection timeouts, transaction failures, and broken connections to test your application's resilience.
 * '''Data Persistence:''' Optionally persist data changes across multiple connections from the same factory.
+* '''Schema-Qualified Tables:''' Schema-prefixed table names (e.g. <code>openidentify.users</code>) are fully supported — the internal SQL regex patterns match <code>schema.table</code> notation, and <code>CleanIdentifier</code> strips the schema prefix for in-memory dictionary storage.
 * '''Modern .NET Support:''' Includes <code>FakeDbDataSource</code> for testing applications that use the new <code>DbDataSource</code> patterns.
 
 == Installation ==
@@ -21,60 +22,96 @@ dotnet add package pengdows.crud.fakeDb
 To test a <code>TableGateway</code>, provide a <code>fakeDbFactory</code> configured for your target database.
 
 <source lang="csharp">
-[Test]
+[Fact]
 public async Task TestTableGateway_WithPostgresEmulation()
 {
     // 1. Create a factory that pretends to be PostgreSQL
     var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-    
-    // 2. Setup the DatabaseContext with the fake factory
+
+    // 2. Set up the DatabaseContext with the fake factory
     var context = new DatabaseContext("Host=fake;Database=test", factory);
-    
+
     // 3. Use TableGateway normally
     var gateway = new TableGateway<User, long>(context, auditResolver);
-    
+
     var user = new User { Username = "tester" };
     bool created = await gateway.CreateAsync(user);
-    
-    Assert.IsTrue(created);
+
+    Assert.True(created);
 }
 </source>
 
 == Advanced Configuration ==
 
-=== 1. Simulating Query Results ===
-You can queue up results that the fake provider will return when a specific command is executed.
+=== 1. Simulating Reader Results ===
+
+Pre-queue rows that the fake provider will return when any <code>ExecuteReader</code> command is executed.
 
 <source lang="csharp">
 var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
 
-// Simulate a COUNT(*) result
-factory.AddQueryResult("SELECT COUNT(*) FROM Users", 42);
-
-// Simulate a multi-row reader result
+// Queue a multi-row reader result
 factory.EnqueueReaderResult(new[] {
-    new Dictionary<string, object> { ["id"] = 1, ["name"] = "Alice" },
-    new Dictionary<string, object> { ["id"] = 2, ["name"] = "Bob" }
+    new Dictionary<string, object> { ["id"] = 1L, ["name"] = "Alice" },
+    new Dictionary<string, object> { ["id"] = 2L, ["name"] = "Bob" }
 });
+
+var context = new DatabaseContext("test", factory);
+var gateway = new TableGateway<User, long>(context, auditResolver);
+
+// LoadListAsync will return the two queued rows
+var users = await gateway.LoadListAsync(gateway.BuildBaseRetrieve("u"));
+Assert.Equal(2, users.Count);
 </source>
 
-=== 2. Connection Failure Injection ===
-Test your error handling by creating a factory that produces failing connections.
+=== 2. Simulating Specific Command Failures ===
 
 <source lang="csharp">
-// Create a factory where every connection fails on Open()
-var factory = fakeDbFactory.CreateFailingFactory(
-    SupportedDatabase.PostgreSql, 
+var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+
+// Throw when a specific command text is executed
+factory.SetCommandFailure(
+    "INSERT INTO openidentify.users",
+    new InvalidOperationException("Simulated insert failure")
+);
+</source>
+
+=== 3. Connection Failure Injection ===
+
+Test your error handling by constructing a factory in a failure mode.
+
+<source lang="csharp">
+// Factory where every connection fails on Open()
+var factory = new fakeDbFactory(
+    SupportedDatabase.PostgreSql,
     ConnectionFailureMode.FailOnOpen,
     new TimeoutException("Connection timed out")
 );
 
 var context = new DatabaseContext("test", factory);
 // This will throw the configured TimeoutException
-await context.BeginTransactionAsync();
+await Assert.ThrowsAsync<TimeoutException>(
+    () => context.BeginTransactionAsync().AsTask());
 </source>
 
-=== 3. Testing DbDataSource ===
+Other failure modes:
+
+* <code>ConnectionFailureMode.FailOnCommand</code> — connection opens but commands throw
+* <code>ConnectionFailureMode.FailOnTransaction</code> — <code>BeginTransaction</code> throws
+* <code>ConnectionFailureMode.FailAfterCount</code> — succeeds for N operations then fails; pass <code>failAfterCount</code> to the constructor
+* <code>ConnectionFailureMode.Broken</code> — simulates a broken/dropped connection
+
+You can also change the failure mode at runtime:
+
+<source lang="csharp">
+factory.SetGlobalFailureMode(ConnectionFailureMode.None); // reset to healthy
+factory.SetGlobalPersistentScalarException(new Exception("scalar always fails"));
+factory.SetGlobalTransactionCommitException(new Exception("commit fails"));
+factory.SetGlobalTransactionRollbackException(new Exception("rollback fails"));
+</source>
+
+=== 4. Testing DbDataSource ===
+
 If your 2.0 application uses <code>DbDataSource</code>, you can use <code>FakeDbDataSource</code>.
 
 <source lang="csharp">
@@ -85,27 +122,70 @@ var dataSource = new FakeDbDataSource(factory, "Host=fake");
 var context = new DatabaseContext(dataSource);
 </source>
 
+=== 5. Data Persistence Across Connections ===
+
+When <code>EnableDataPersistence = true</code>, INSERT/UPDATE/DELETE operations accumulate in a shared in-memory store and subsequent SELECT queries return that data. Useful for integration-style unit tests.
+
+<source lang="csharp">
+var factory = new fakeDbFactory(SupportedDatabase.PostgreSql)
+{
+    EnableDataPersistence = true
+};
+
+var context = new DatabaseContext("test", factory);
+var gateway = new TableGateway<User, long>(context, auditResolver);
+
+await gateway.CreateAsync(new User { Id = 1, Name = "Alice" });
+
+// A subsequent retrieve will return the persisted row
+var found = await gateway.RetrieveOneAsync(1L);
+Assert.NotNull(found);
+</source>
+
+== Schema-Qualified Table Names ==
+
+The FakeDb fully supports schema-qualified table names such as <code>openidentify.users</code> or <code>wiki.pages</code>. SQL patterns like <code>INSERT INTO openidentify.users ...</code> are parsed correctly — the <code>CleanIdentifier</code> helper strips the schema prefix using <code>LastIndexOf('.')</code>, so the in-memory store always keys by the unqualified table name. Tables in different schemas that share a table name (e.g. <code>a.users</code> vs <code>b.users</code>) will map to the same in-memory bucket, which is intentional for unit test simplicity.
+
+<source lang="csharp">
+[Table("openidentify.users")]
+public class User
+{
+    [Id] [Column("id")] public long Id { get; set; }
+    [Column("email")] public string Email { get; set; } = "";
+}
+
+// Works correctly — schema prefix is handled transparently
+var factory = new fakeDbFactory(SupportedDatabase.PostgreSql) { EnableDataPersistence = true };
+var context = new DatabaseContext("test", factory);
+var gateway = new TableGateway<User, long>(context, auditResolver);
+
+await gateway.CreateAsync(new User { Id = 1, Email = "alice@example.com" });
+var user = await gateway.RetrieveOneAsync(1L);
+Assert.Equal("alice@example.com", user!.Email);
+</source>
+
 == Key 2.0 Test Scenarios ==
 
 === Testing Isolation Profiles ===
+
 Since 2.0 uses <code>IsolationProfile</code>, you can verify that your code requests the correct intent-based isolation even when using a fake provider.
 
 <source lang="csharp">
-[Test]
+[Fact]
 public async Task TestTransaction_RequestsStrictConsistency()
 {
     var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
     var context = new DatabaseContext("test", factory);
 
     await using var tx = await context.BeginTransactionAsync(IsolationProfile.StrictConsistency);
-    
-    // The fake transaction tracks the requested isolation
-    var fakeTx = (fakeDbTransaction)tx.DbTransaction;
-    Assert.AreEqual(IsolationLevel.Serializable, fakeTx.IsolationLevel);
+
+    Assert.True(tx.IsolationLevel != IsolationLevel.ReadUncommitted);
+    await tx.CommitAsync();
 }
 </source>
 
 === Verifying Dialect-Correct SQL ===
+
 Use FakeDb to ensure that your <code>TableGateway</code> or <code>SqlContainer</code> is generating the correct SQL for your target platform (e.g., checking for <code>MERGE</code> in SQL Server vs <code>ON CONFLICT</code> in Postgres).
 
 <source lang="csharp">
@@ -117,11 +197,28 @@ var sc = gateway.BuildUpsert(user);
 Assert.Contains("ON CONFLICT", sc.Query.ToString());
 </source>
 
+=== Inspecting Created Connections ===
+
+The factory keeps a list of every connection it created, allowing you to inspect commands, parameters, and transaction states after test execution.
+
+<source lang="csharp">
+var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+var context = new DatabaseContext("test", factory);
+
+// ... run operations ...
+
+// Inspect what commands were executed
+foreach (var conn in factory.CreatedConnections)
+{
+    // conn.ExecutedCommands lists all commands run on this connection
+}
+</source>
+
 == Best Practices ==
 
 * '''Register in DI:''' In your test project, register <code>fakeDbFactory</code> as the <code>DbProviderFactory</code> to allow your services to resolve it normally.
-* '''Use <code>fakeDbFactory.Instance</code>:''' For simple tests that don't need failure injection or specific database emulation, use the shared singleton instance.
-* '''Assert on <code>CreatedConnections</code>:''' The factory keeps a list of every connection it created, allowing you to inspect commands, parameters, and transaction states after the test execution.
+* '''Use <code>fakeDbFactory.Instance</code>:''' For simple tests that don't need failure injection or specific database emulation, use the shared singleton instance. Note: the singleton emulates <code>SupportedDatabase.Unknown</code> (SQL-92 fallback), so use a dedicated factory instance when testing dialect-specific behavior.
+* '''Reset between tests:''' Call <code>factory._sharedDataStore.Clear()</code> (or use a new factory per test) when <code>EnableDataPersistence = true</code> to prevent state leakage.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

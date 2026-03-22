@@ -5,7 +5,7 @@ pengdows.crud 2.0 provides an automated system for populating audit columns like
 == Core Principles ==
 
 * '''Always Set on Create:''' When a new entity is created, '''both''' the <code>Created</code> and <code>LastUpdated</code> fields are populated. This allows for simple "last modified" queries without needing to check if a row has ever been updated.
-* '''UTC Normalization:''' All audit timestamps are automatically normalized to UTC at the framework level.
+* '''UTC Normalization:''' All audit timestamps are automatically normalized to UTC at the framework level. See [[v2-Type-System#Working_with_Timestamps_.28The_UTC_Policy.29|UTC Policy]] for details.
 * '''Zero-Reflection Hot Path:''' Audit values are injected using compiled IL delegates, ensuring maximum performance during high-volume inserts and updates.
 * '''Separation of Concerns:''' The framework handles the *injection* of values, while your application defines the *source* of those values (e.g., from an HTTP context or a background service).
 
@@ -71,7 +71,7 @@ When performing batch operations (like <code>CreateAsync</code> with a collectio
 
 == Best Practices ==
 
-* '''Register as a Singleton/Scoped:''' In your DI container, register your <code>IAuditValueResolver</code> with a lifetime that matches your security context (usually <code>Scoped</code> for web apps).
+* '''Register as a Singleton:''' <code>TableGateway</code> is a Singleton, so <code>IAuditValueResolver</code> must also be a Singleton to avoid a captive dependency. For web apps, implement it using <code>IHttpContextAccessor</code> (which is itself a singleton backed by <code>AsyncLocal</code>) so that <code>Resolve()</code> reads the current request's <code>HttpContext</code> at call time rather than at construction time.
 * '''Use Stable Identifiers:''' Prefer stable surrogate IDs (like a GUID or an Integer ID) for the <code>UserId</code> instead of usernames that might change over time.
 * '''Trust the Framework:''' Don't manually set audit fields in your business logic; let the <code>TableGateway</code> handle it automatically to ensure consistency across your entire application.
 

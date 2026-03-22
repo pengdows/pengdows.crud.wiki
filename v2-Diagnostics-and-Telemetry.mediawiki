@@ -86,10 +86,11 @@ public class DatabaseHealthCheck(IDatabaseContext context) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
     {
-        try 
+        try
         {
             // 1. Check connectivity
-            await context.ExecuteScalarAsync<int>("SELECT 1");
+            var sc = context.CreateSqlContainer("SELECT 1");
+            await sc.ExecuteScalarRequiredAsync<int>();
             
             // 2. Check pool saturation
             var metrics = context.Metrics;

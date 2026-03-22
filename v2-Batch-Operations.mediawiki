@@ -1,6 +1,6 @@
 = Batch Operations =
 
-<code>pengdows.crud</code> 2.0 provides a complete suite of batch operations for high-performance data insertion and modification.
+<code>pengdows.crud</code> 2.0 provides a complete suite of batch operations for high-performance data insertion and modification. Both <code>TableGateway<T, TId></code> and <code>PrimaryKeyTableGateway<T></code> expose batch methods; the key difference is that <code>TableGateway</code> also supports batch delete by row ID, while <code>PrimaryKeyTableGateway</code> deletes by entity (primary key columns).
 
 == Key Features ==
 
@@ -15,24 +15,63 @@
 
 == Convenience Methods ==
 
-Both <code>TableGateway<T, TId></code> and <code>PrimaryKeyTableGateway<T></code> expose:
+Both gateways expose:
 
 * <code>BatchCreateAsync(entities)</code>
 * <code>BatchUpdateAsync(entities)</code>
 * <code>BatchUpsertAsync(entities)</code>
-* <code>BatchDeleteAsync(entities)</code>
+
+'''Delete signatures differ:'''
+
+{| class="wikitable"
+! Gateway !! Signature !! Key used
+|-
+| <code>TableGateway<T, TId></code> || <code>BatchDeleteAsync(IEnumerable<TId> ids)</code> || Pseudo key (<code>[Id]</code>)
+|-
+| <code>TableGateway<T, TId></code> || <code>BatchDeleteAsync(IReadOnlyCollection<TEntity> entities)</code> || Primary key (<code>[PrimaryKey]</code>)
+|-
+| <code>PrimaryKeyTableGateway<T></code> || <code>BatchDeleteAsync(IReadOnlyCollection<TEntity> entities)</code> || Primary key (<code>[PrimaryKey]</code>)
+|}
+
+All batch convenience methods accept optional <code>IDatabaseContext? context</code> (for transaction routing) and <code>CancellationToken</code> parameters.
 
 == Build-First Batching ==
 
 For inspection or custom execution, you can use the <code>BuildBatch*</code> methods:
 
-* <code>BuildBatchCreate</code>
-* <code>BuildBatchUpdate</code>
-* <code>BuildBatchUpsert</code>
-* <code>BuildBatchDelete</code>
+* <code>BuildBatchCreate(IReadOnlyList<TEntity> entities)</code>
+* <code>BuildBatchUpdate(IReadOnlyList<TEntity> entities)</code>
+* <code>BuildBatchUpsert(IReadOnlyList<TEntity> entities)</code>
+* <code>BuildBatchDelete(IEnumerable<TId> ids)</code> — <code>TableGateway</code> only
+* <code>BuildBatchDelete(IReadOnlyCollection<TEntity> entities)</code> — both gateways
 
 These return <code>IReadOnlyList<ISqlContainer></code>, where each container represents one chunk of the batch.
 
+<source lang="csharp">
+var containers = gateway.BuildBatchCreate(entities);
+foreach (var sc in containers)
+{
+    await sc.ExecuteNonQueryAsync();
+}
+</source>
+
+== List Overloads ==
+
+For ergonomics, the single-entity convenience methods have list overloads that delegate directly to the batch methods:
+
+<source lang="csharp">
+// These delegate to BatchCreateAsync / BatchUpdateAsync / BatchUpsertAsync / BatchDeleteAsync:
+await gateway.CreateAsync(listOfEntities);
+await gateway.UpdateAsync(listOfEntities);
+await gateway.UpsertAsync(listOfEntities);
+await gateway.DeleteAsync(listOfIds);       // TableGateway only — by [Id]
+await gateway.DeleteAsync(listOfEntities);  // both gateways — by [PrimaryKey]
+</source>
+
 == Performance Note ==
 
-Batch operations are significantly faster than individual operations for large datasets because they reduce the number of round-trips to the database and allow the provider to optimize execution.
+Batch operations are significantly faster than individual operations for large datasets because they reduce the number of round-trips to the database and allow the provider to optimize execution. Automatic chunking ensures you never exceed the provider's parameter limit without manual intervention.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway]]
+* [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]]
