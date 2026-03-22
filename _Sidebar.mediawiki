@@ -38,4 +38,4 @@
 * [[v1-Testing-with-FakeDb|Testing with FakeDb]]
 
 ----
-[[Buy me a coffee|link=https://buymeacoffee.com/pengdows]]
+[[https://buymeacoffee.com/pengdows Buy me a coffee]]
