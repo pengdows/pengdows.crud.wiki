@@ -38,10 +38,20 @@ public interface ITenantContextRegistry
 * '''Invalidation:''' You can now call <code>Invalidate(tenantId)</code> to evict a cached context. This is useful when a tenant's connection string or configuration changes at runtime.
 * '''Tenant Capping:''' The <code>TenantContextRegistry</code> can be configured with a <code>maxTenantCount</code> to prevent "connection pool explosion" in environments with thousands of tenants.
 * '''Thread-Safe Lazy Construction:''' Contexts are created using <code>Lazy<T></code> with <code>ExecutionAndPublication</code> safety, ensuring that a single tenant context is never initialized twice simultaneously.
+* '''Lifecycle events:''' <code>TenantContextRegistry</code> exposes <code>ContextCreated</code> and <code>ContextRemoved</code> events (both <code>Action<IDatabaseContext></code>), fired when a tenant's context is created or disposed/invalidated — useful for logging or updating an external cache of active tenants.
+
+<source lang="csharp">
+registry.ContextCreated += ctx => logger.LogInformation("Tenant context created: {Product}", ctx.Product);
+registry.ContextRemoved += ctx => logger.LogInformation("Tenant context removed: {Product}", ctx.Product);
+</source>
 
 == Setup and Registration ==
 
-To set up multi-tenancy, you must register your <code>DbProviderFactory</code> instances using '''Keyed Services''' in .NET 8.
+There are two ways to wire up multi-tenancy: a fully custom resolver, or configuration-driven setup via <code>AddMultiTenancy</code>.
+
+=== Option A: Custom Resolver ===
+
+To set up multi-tenancy with your own resolution logic, register your <code>DbProviderFactory</code> instances using '''Keyed Services''' in .NET 8.
 
 <source lang="csharp">
 // 1. Register factories by provider name
@@ -52,6 +62,42 @@ builder.Services.AddKeyedSingleton<DbProviderFactory>(SupportedDatabase.SqlServe
 builder.Services.AddSingleton<ITenantConnectionResolver, MyCustomTenantResolver>();
 builder.Services.AddSingleton<ITenantContextRegistry, TenantContextRegistry>();
 </source>
+
+=== Option B: Configuration-Driven (<code>AddMultiTenancy</code>) ===
+
+If your tenant list can be expressed as configuration, <code>TenantServiceCollectionExtensions.AddMultiTenancy</code> binds a <code>MultiTenant</code> section directly and registers <code>ITenantConnectionResolver</code>/<code>ITenantContextRegistry</code> for you — no custom resolver class needed:
+
+<source lang="csharp">
+// appsettings.json
+// {
+//   "MultiTenant": {
+//     "ApplicationName": "MyApp",
+//     "Tenants": [
+//       { "Name": "tenant-a", "DatabaseContextConfiguration": { "ConnectionString": "...", "ProviderName": "Npgsql" } },
+//       { "Name": "tenant-b", "DatabaseContextConfiguration": { "ConnectionString": "...", "ProviderName": "Microsoft.Data.SqlClient" } }
+//     ]
+//   }
+// }
+
+builder.Services.AddMultiTenancy(builder.Configuration);
+</source>
+
+<code>ApplicationName</code> is composed with each tenant's name (<code>"{ApplicationName}:{TenantName}"</code>) for connection attribution. You still need a keyed <code>DbProviderFactory</code> registered for each provider your tenants use — either the hardcoded <code>AddKeyedSingleton</code> calls from Option A, or, for a genuinely fully configuration-driven setup with no per-provider code at all, <code>AddDbProviderLoading</code>:
+
+<source lang="csharp">
+// appsettings.json
+// {
+//   "DatabaseProviders": {
+//     "Npgsql": { "ProviderName": "Npgsql", "AssemblyName": "Npgsql" },
+//     "Microsoft.Data.SqlClient": { "ProviderName": "Microsoft.Data.SqlClient", "AssemblyName": "Microsoft.Data.SqlClient" }
+//   }
+// }
+
+builder.Services.AddDbProviderLoading(builder.Configuration); // registers the keyed factories Option B's tenants resolve by ProviderName
+builder.Services.AddMultiTenancy(builder.Configuration);
+</source>
+
+The provider key used by <code>AddDbProviderLoading</code>'s <code>DatabaseProviders</code> section must match each tenant's <code>ProviderName</code> in the <code>MultiTenant</code> section above — <code>TenantContextRegistry</code> resolves a tenant's connection by looking up a keyed <code>DbProviderFactory</code> under that exact name.
 
 == Runtime Usage ==
 

@@ -137,6 +137,7 @@ services.AddSingleton<IUserGateway, UserGateway>();
 
 == Related Pages ==
 * [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]]
+* [[v2-SqlContainer|SqlContainer]]
 * [[v2-Batch-Operations|Batch Operations]]
 * [[v2-Streaming|Streaming]]
 * [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]

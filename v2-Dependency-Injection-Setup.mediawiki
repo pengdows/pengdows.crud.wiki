@@ -39,6 +39,23 @@ builder.Services.AddSingleton<IDatabaseContext>(sp => {
 builder.Services.AddSingleton<ITableGateway<User, long>, TableGateway<User, long>>();
 </source>
 
+=== Alternative: Configuration-Driven Provider Loading ===
+
+Step 1 above (<code>AddKeyedSingleton<DbProviderFactory></code>) hardcodes one provider per line. If your provider set should instead come from configuration — useful when the same codebase deploys against different databases per environment, or dynamically loads a provider assembly not referenced at compile time — use <code>AddDbProviderLoading</code> instead:
+
+<source lang="csharp">
+// appsettings.json
+// {
+//   "DatabaseProviders": {
+//     "PostgreSql": { "ProviderName": "Npgsql", "AssemblyName": "Npgsql" }
+//   }
+// }
+
+builder.Services.AddDbProviderLoading(builder.Configuration);
+</source>
+
+This registers the same kind of keyed <code>DbProviderFactory</code> singleton Step 1 does — resolvable the same way (<code>GetRequiredKeyedService<DbProviderFactory>("PostgreSql")</code>) — but driven entirely by configuration. It also supports loading a provider assembly by file path (<code>AssemblyPath</code>) instead of by name, for a provider not referenced by the project at compile time. See [[v2-Multi-Tenancy|Multi-Tenancy]] for using this to make Option B's configuration-driven tenant setup fully code-free.
+
 == Using DbDataSource (Recommended) ==
 
 If your provider supports <code>DbDataSource</code> (like <code>NpgsqlDataSource</code>), it is the recommended way to register your connection source for better performance and shared state.

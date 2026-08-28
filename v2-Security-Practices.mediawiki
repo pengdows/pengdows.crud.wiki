@@ -33,6 +33,21 @@ sc.Query.Append($" WHERE u.email = '{userInput}'");  // DON'T DO THIS
 * Connection pooling security through provider implementations.
 * No credential exposure in generated SQL, logs, or metrics.
 
+== Compile-Time Enforcement: Roslyn Analyzers ==
+
+The <code>pengdows.crud.analyzers</code> NuGet package adds compile-time rules that catch several of this page's guidelines automatically, rather than relying on code review alone:
+
+* '''PGC001''' — registering <code>DatabaseContext</code>, <code>TableGateway</code>, or <code>PrimaryKeyTableGateway</code> as <code>AddScoped</code>/<code>AddTransient</code> in DI is a compile error. These types must be singletons (see [[v2-Dependency-Injection-Setup|Dependency Injection Setup]]).
+* '''PGC008''' — raw or interpolated value injection into a SQL <code>WHERE</code>/<code>JOIN ON</code>/<code>HAVING</code>/<code>AND</code>/<code>OR</code> clause is a compile error; values must go through a parameter. <code>IS NULL</code>/<code>IS NOT NULL</code> are exempt since they carry no value to inject.
+* '''PGC025''' — gateway execution/build methods must resolve and use the execution context parameter rather than silently falling back to an implicit one.
+* '''PGC026''' — warns on the split <code>WrapObjectName("alias") + "." + WrapObjectName("column")</code> pattern in favor of the single-call <code>WrapObjectName("alias.column")</code> form.
+
+Install alongside the core package:
+
+<source lang="csharp">
+dotnet add package pengdows.crud.analyzers
+</source>
+
 == Production Security Guidelines ==
 
 === Connection Strings ===
@@ -51,8 +66,8 @@ var context = new DatabaseContext(new DatabaseContextConfiguration {
 </source>
 
 === Audit Trail Security ===
-* All audit fields (CreatedBy, LastUpdatedBy) are populated server-side.
-* Audit context cannot be manipulated by client code.
+* All audit fields (CreatedBy, LastUpdatedBy) are populated server-side, from your <code>IAuditValueResolver</code> — the resolver itself is never client-controlled.
+* '''Correction to a common assumption: audit fields are NOT automatically tamper-proof against client-supplied entity data.''' By default (<code>AuditCreationPolicy.PreserveExplicitValues</code>), if the entity passed to <code>CreateAsync</code> already has a non-default <code>CreatedBy</code>/<code>CreatedOn</code> value — for example because a controller action bound a request DTO directly onto the entity — that value is '''kept as-is''', not overwritten by the resolver. If entities in your create path can originate from untrusted/client-bound input, set <code>gateway.AuditCreationPolicy = AuditCreationPolicy.Authoritative</code> to force the resolver's value to always win. See [[v2-Audit-Handling#AuditCreationPolicy:_who_wins_when_both_the_entity_and_the_resolver_have_a_value.3F|Audit Handling]] for the full policy table.
 * Timestamps are always UTC server time, not client time.
 * Audit resolver implementation should validate user identity.
 

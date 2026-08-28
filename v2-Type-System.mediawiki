@@ -10,7 +10,6 @@ The type system is built on the <code>AdvancedTypeRegistry</code>, which serves 
 
 * '''High Performance:''' Uses cached IL delegates and thread-safe registries to avoid reflection on the hot path.
 * '''Dialect Aware:''' Automatically maps a single C# type (like <code>JsonDocument</code>) to the correct native type for each provider (e.g., <code>JSONB</code> for Postgres, <code>NVARCHAR(MAX)</code> for SQL Server).
-* '''Extensible:''' Developers can register custom converters for domain-specific types.
 * '''Low Allocation:''' Optimized to use <code>ValueTask</code> and pooled objects to reduce GC pressure during high-throughput operations.
 
 == Supported Advanced Types ==
@@ -29,13 +28,16 @@ Native support for <code>Geometry</code> and <code>Geography</code> types.
 * '''PostgreSQL:''' Maps to <code>PostGIS</code> via WKB (Well-Known Binary) conversion.
 
 === 3. Arrays and Ranges ===
-First-class support for PostgreSQL-specific advanced types:
-* '''Arrays:''' <code>int[]</code>, <code>string[]</code>, etc., map to native database arrays.
-* '''Ranges:''' Supports <code>int4range</code>, <code>numrange</code>, and <code>tsrange</code> via the <code>Range<T></code> value object.
+* '''Arrays:''' <code>int[]</code> and <code>string[]</code> map to native PostgreSQL arrays.
+* '''Ranges:''' <code>Range<int></code> maps to <code>int4range</code>; <code>Range<DateTime></code> maps to <code>tsrange</code>.
 
-=== 4. Network and Temporal Types ===
-* '''Network:''' Support for <code>inet</code>, <code>cidr</code>, and <code>macaddr</code> types.
-* '''Intervals:''' Supports PostgreSQL <code>interval</code> and Oracle <code>INTERVAL DAY TO SECOND</code>.
+=== 4. Network, Temporal, and Key-Value Types ===
+* '''Network:''' <code>Inet</code> (<code>inet</code>), <code>Cidr</code> (<code>cidr</code>), <code>MacAddress</code> (<code>macaddr</code>).
+* '''Intervals:''' <code>PostgreSqlInterval</code> (PostgreSQL <code>interval</code>), <code>IntervalYearMonth</code> and <code>IntervalDaySecond</code> (Oracle's two interval types).
+* '''Key-value:''' <code>HStore</code> for PostgreSQL's <code>hstore</code> column type.
+* '''Concurrency token:''' <code>RowVersion</code> for SQL Server's 8-byte <code>rowversion</code>/<code>timestamp</code>.
+
+See [[v2-Advanced-Value-Types|Advanced Value Types]] for usage examples, per-dialect wiring, and the distinction between <code>JsonValue</code>, <code>JsonDocument</code>, and <code>[Json]</code>.
 
 == Working with Timestamps (The UTC Policy) ==
 
@@ -47,30 +49,21 @@ pengdows.crud enforces a strict '''UTC-only''' policy for all temporal data to p
 
 == Registering Custom Types ==
 
-You can extend the system by registering your own mappings in the <code>AdvancedTypeRegistry.Shared</code> instance during application startup.
-
-<source lang="csharp">
-// Register a custom value object (e.g., an Email address)
-AdvancedTypeRegistry.Shared.RegisterMapping<EmailAddress>(SupportedDatabase.PostgreSql, new ProviderTypeMapping
-{
-    DbType = DbType.String,
-    ConfigureParameter = (param, value) => {
-        param.DbType = DbType.String;
-        param.Size = 255;
-    }
-});
-
-// Register a converter for complex transformations
-AdvancedTypeRegistry.Shared.RegisterConverter(new MyCustomTypeConverter());
-</source>
+There is currently '''no supported way to register a custom advanced-type mapping from
+application code'''. <code>AdvancedTypeRegistry</code> and <code>ProviderTypeMapping</code> are
+internal implementation classes, not a public extension point, despite earlier versions of this
+page suggesting otherwise. If you need a domain-specific value object today, model it as a
+primitive-backed property (e.g. a <code>string</code> or <code>Guid</code> column) and convert in
+your entity or a mapping layer of your own.
 
 == Best Practices ==
 
 * '''Prefer JSON over XML:''' pengdows.crud is optimized for JSON-first modern architectures.
-* '''Use Value Objects:''' Wrap primitive types (like IDs or Emails) in C# records and register them in the <code>AdvancedTypeRegistry</code> for stronger domain modeling.
+* '''Use Value Objects:''' Wrap primitive types (like IDs or Emails) in C# records for stronger domain modeling, converting to/from a primitive-backed column yourself.
 * '''Trust the UTC Policy:''' Don't try to store local times; the framework will normalize them to UTC to ensure data integrity.
 
 == Related Pages ==
+* [[v2-Advanced-Value-Types|Advanced Value Types]]
 * [[v2-TableGateway|TableGateway (Core)]]
 * [[v2-Dialects|Dialects & Portability]]
 * [[v2-Audit-Handling|Audit Handling]]

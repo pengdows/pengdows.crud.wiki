@@ -1,0 +1,45 @@
+= Database-Specific Gotchas =
+
+[[v2-Supported-Databases|Supported Databases]] covers what each engine does well. This page covers the opposite: real, source-verified behavioral quirks that don't match SQL-standard assumptions, for the six databases that have never had a dedicated behavior page before, plus what's new since the [[v1-Home|v1]] per-database pages for the four that do.
+
+== CockroachDB ==
+* Only <code>Serializable</code> isolation is ever offered — there is no <code>ReadCommitted</code> fallback at all. Design accordingly; you cannot request a weaker isolation level and get one.
+* No stored procedure support.
+
+== Db2 ==
+* Three session-level "special registers" — <code>CURRENT ISOLATION</code>, <code>CURRENT TEMPORAL SYSTEM_TIME</code>, <code>CURRENT TEMPORAL BUSINESS_TIME</code> — are '''not''' transaction-scoped; their values survive a rollback and can leak from one pooled-connection borrower to the next. pengdows.crud resets all three on every checkout for you, but if you set any of them yourself outside the library's control, be aware they won't be cleared by a plain rollback.
+* Generated-key retrieval uses <code>SELECT ... FROM FINAL TABLE (INSERT ...)</code> — the whole INSERT is wrapped in a SELECT, unlike the trailing <code>RETURNING</code>/<code>OUTPUT</code> clause style used elsewhere.
+* GUID columns must be typed as strings — the IBM Db2 driver throws immediately on <code>DbType.Guid</code> before any conversion can happen.
+* A bare <code>SAVEPOINT name</code> fails; Db2 requires <code>ON ROLLBACK RETAIN CURSORS</code>. pengdows.crud generates this correctly for you — relevant only if you're comparing generated SQL against Db2 documentation elsewhere.
+
+== DuckDB ==
+* A read-only connection can block a concurrent writer sharing the same file — DuckDB's own constraint, not a pengdows.crud choice.
+* Connection opens are serialized at the context level; DuckDB's ADO.NET provider does not tolerate concurrent opens.
+* Passing an explicit <code>IsolationLevel</code> to <code>BeginTransaction</code> throws — only the implicit/profile-based path works.
+* No unique or check constraint enforcement, and no savepoints.
+* MERGE requires 1.4+, and its MERGE UPDATE SET clause must '''not''' be target-alias-qualified — the opposite convention from most other MERGE-capable dialects.
+
+== Snowflake ==
+* Snowflake parses your constraint DDL but enforces '''none''' of it at runtime — no unique, foreign-key, or check constraint enforcement. Don't rely on the database to catch a violation your application logic misses.
+* No <code>INSERT ... RETURNING</code>, no savepoints. Upsert always goes through MERGE.
+* Batches are capped at 16,384 rows per batch — a hard limit, not a default you can just raise via configuration.
+
+== TiDB ==
+* TiDB accepts <code>SERIALIZABLE</code> isolation syntax without error but actually enforces only <code>RepeatableRead</code>. pengdows.crud deliberately never offers <code>Serializable</code> as a resolvable level for TiDB — <code>IsolationProfile.StrictConsistency</code> resolves to <code>RepeatableRead</code> instead — specifically so your code can't be misled into believing it has a guarantee TiDB doesn't provide.
+* No foreign-key or check-constraint enforcement (TiDB's MySQL-compatibility mode default).
+* If your application uses the <code>MySql.Data</code> driver (not MySqlConnector) against TiDB, prepared statements are disabled automatically — that driver has a text-protocol bug that corrupts string parameters specifically against TiDB.
+
+== YugabyteDB ==
+* YugabyteDB reports its version as "PostgreSQL 15.x-YB-...", which would normally be enough to enable MERGE (PostgreSQL 15+ supports it) — but YSQL doesn't actually implement SQL:2016 MERGE and throws <code>0A000</code> if invoked. pengdows.crud hardcodes MERGE support off for YugabyteDB regardless of the detected version and always upserts via <code>INSERT ... ON CONFLICT</code> instead.
+* Prepared statements are fully disabled, not just left to auto-manage — YSQL doesn't reliably preserve a prepared statement across a pooled connection's checkout/checkin cycle. If you see a "Connection is not open" error against Yugabyte that seems to come from nowhere, this is a likely cause upstream of pengdows.crud's own handling (which already works around it by disabling prepare).
+
+== What's new since the v1 pages (Firebird, MySQL/MariaDB, Oracle) ==
+
+* '''Firebird:''' <code>FirebirdDialect.GuidStorageMode</code> is a public, settable property (default <code>Binary</code>, or <code>String</code> for new schemas) controlling GUID wire format — not covered in [[v1-FirebirdChangesToDefaultBehavior|the v1 Firebird page]]. Firebird is also the only dialect that combines non-ANSI merge-like syntax with support for upserting a pure-key entity (only <code>[PrimaryKey]</code> columns, no updateable columns) — every other dialect rejects that shape.
+* '''MySQL/MariaDB:''' which ADO.NET driver you use changes more than the connection string — MySqlConnector and <code>MySql.Data</code> use genuinely different generated-key retrieval strategies for the identical INSERT-then-fetch-ID operation, because MySqlConnector doesn't support multi-statement batching.
+* '''Oracle:''' generated keys come back via an OUT parameter, not a result set — Oracle is the only dialect among all 16 that needs this.
+
+== Related Pages ==
+* [[v2-Supported-Databases|Supported Databases]]
+* [[v2-Dialects|Dialects & Portability]]
+* [[v2-Connection-Management-and-DbMode|Connection & DbMode]]

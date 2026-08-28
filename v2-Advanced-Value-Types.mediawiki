@@ -1,0 +1,110 @@
+= Advanced Value Types =
+
+pengdows.crud 2.0 ships a set of immutable value objects for database types that have no
+primitive .NET equivalent — PostgreSQL network/range/interval types, spatial data, <code>HSTORE</code>,
+and SQL Server's <code>rowversion</code>. This page covers real, working usage. See
+[[v2-Type-System|Advanced Type System]] for the high-level architecture.
+
+== No special attribute required ==
+
+Declare the property with the value-object type and a normal <code>[Column]</code> attribute
+giving the storage <code>DbType</code>. The mapping pipeline recognizes the CLR type automatically:
+
+<source lang="csharp">
+[Table("hosts")]
+public class Host
+{
+    [Id(false)] [Column("id", DbType.Int32)] public int Id { get; set; }
+
+    [Column("address", DbType.String)] public Inet Address { get; set; }
+    [Column("subnet", DbType.String)] public Cidr Subnet { get; set; }
+    [Column("mac", DbType.String)] public MacAddress Mac { get; set; }
+    [Column("tags", DbType.String)] public HStore Tags { get; set; }
+    [Column("uptime", DbType.String)] public PostgreSqlInterval Uptime { get; set; }
+    [Column("metadata", DbType.String)] public JsonValue Metadata { get; set; }
+
+    [Version]
+    [Column("row_version", DbType.Binary)]
+    public RowVersion RowVersion { get; set; }
+}
+</source>
+
+== Network types (PostgreSQL / CockroachDB / YugabyteDB) ==
+
+* <code>Inet</code> — an IP address with an optional CIDR prefix. <code>Inet.Parse("192.168.1.1/24")</code>. Maps to <code>inet</code>.
+* <code>Cidr</code> — a network subnet; unlike <code>Inet</code> the prefix is required and host bits are canonicalized to zero. <code>Cidr.Parse("10.0.0.0/8")</code>. Maps to <code>cidr</code>.
+* <code>MacAddress</code> — wraps <code>System.Net.NetworkInformation.PhysicalAddress</code>; accepts colon-, hyphen-, or dot-separated input, always renders colon-separated uppercase. Maps to <code>macaddr</code>.
+
+== Ranges ==
+
+<code>Range&lt;T&gt;</code> (<code>T : struct</code>) represents a bounded range with independent
+inclusive/exclusive brackets on each side, parsed from and rendered as PostgreSQL bracket
+notation (<code>"[1, 10)"</code>). Registered out of the box for <code>Range&lt;int&gt;</code>
+(<code>int4range</code>) and <code>Range&lt;DateTime&gt;</code> (<code>tsrange</code>) on
+PostgreSQL/CockroachDB/YugabyteDB.
+
+== Intervals ==
+
+* <code>PostgreSqlInterval</code> — months/days/microseconds, matching PostgreSQL's own internal <code>interval</code> storage exactly (so round-trips don't lose precision the way collapsing to a single <code>TimeSpan</code> would).
+* <code>IntervalYearMonth</code> — Oracle's <code>INTERVAL YEAR TO MONTH</code>; years + months only.
+* <code>IntervalDaySecond</code> — Oracle's <code>INTERVAL DAY TO SECOND</code>; days + a sub-day <code>TimeSpan</code>.
+
+== HStore ==
+
+<code>HStore</code> represents PostgreSQL's <code>hstore</code> key/value column type. It implements
+<code>IEnumerable&lt;KeyValuePair&lt;string,string?&gt;&gt;</code>, has an indexer (<code>tags["key"]</code>),
+and round-trips PostgreSQL's canonical string format with correct quoting/escaping and
+<code>NULL</code> value handling.
+
+== JsonValue vs. JsonDocument vs. [Json] ==
+
+There are three distinct, non-interchangeable ways to work with JSON columns — pick the one that matches what you're modeling:
+
+* <code>JsonValue</code> (<code>pengdows.crud.types.valueobjects</code>) — a lazy wrapper around a raw JSON string, <code>JsonDocument</code>, or <code>JsonElement</code>. Provider-agnostic; prefer this for a property that's "just JSON" you don't want to model as a POCO.
+* <code>System.Text.Json.JsonDocument</code> — also supported directly, with explicit per-provider mappings (<code>jsonb</code> on PostgreSQL family, native <code>JSON</code> on MySQL/TiDB, <code>NVARCHAR(MAX)</code> on SQL Server).
+* <code>[Json]</code> (<code>pengdows.crud.attributes.JsonAttribute</code>) — a different mechanism entirely: put this on a property typed as your own POCO, and pengdows.crud serializes/deserializes it to/from the JSON column for you. Use this when you have a real shape, not just an opaque JSON blob.
+
+== Spatial: Geometry and Geography ==
+
+<code>Geometry</code> (planar/Cartesian) and <code>Geography</code> (geodetic lat/lon) both extend
+the abstract <code>SpatialValue</code> base and carry an SRID plus one of three backing formats:
+
+<source lang="csharp">
+var point = Geometry.FromWellKnownText("POINT(100 200)", srid: 0);
+var geo   = Geography.FromWellKnownBinary(wkbBytes, srid: 4326);
+var shape = Geometry.FromGeoJson(geoJsonString, srid: 4326);
+</source>
+
+Wired for SQL Server (as a UDT, <code>geometry</code>/<code>geography</code>) and PostgreSQL/PostGIS
+(as <code>Binary</code>/WKB). Use <code>Geometry</code> for engineering drawings, maps, or local
+surveys where Euclidean distance is meaningful; use <code>Geography</code> for real-world
+lat/lon coordinates.
+
+== RowVersion ==
+
+<code>RowVersion</code> wraps SQL Server's 8-byte <code>rowversion</code>/<code>timestamp</code>
+concurrency token. Use it with <code>[Version]</code> exactly like a plain <code>byte[]</code>
+rowversion column:
+
+<source lang="csharp">
+[Version]
+[Column("row_version", DbType.Binary)]
+public RowVersion RowVersion { get; set; }
+</source>
+
+Unlike an app-managed integer <code>[Version]</code> column, this value is generated by SQL
+Server itself on write — pengdows.crud excludes it from the SET clause and uses it only for the
+optimistic-concurrency WHERE match. The library does not (and cannot, without an extra round
+trip) write the new server-generated value back into your entity after a successful update;
+reload the row if you need the fresh value.
+
+== What this page intentionally does not cover ==
+
+The registry classes behind this feature (<code>AdvancedTypeRegistry</code>, <code>CoercionRegistry</code>)
+are internal implementation detail, not a public extension point — there is currently no supported
+way to register your own advanced-type mapping from application code.
+
+== Related Pages ==
+* [[v2-Type-System|Advanced Type System]]
+* [[v2-Attributes-Reference|Attributes Reference]]
+* [[v2-TableGateway|TableGateway (Core)]]

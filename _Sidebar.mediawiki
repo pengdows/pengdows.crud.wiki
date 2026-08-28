@@ -9,6 +9,7 @@
 * [[v2-Quick-Start-Guide|Quick Start Guide]]
 * [[v2-TableGateway|TableGateway (Core)]]
 * [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]]
+* [[v2-SqlContainer|SqlContainer]]
 * [[v2-Extending-TableGateway|Extending TableGateway]]
 * [[v2-Batch-Operations|Batch Operations]]
 * [[v2-Streaming|Streaming]]
@@ -19,13 +20,19 @@
 * [[v2-Transactions|Transactions]]
 * [[v2-Exception-Handling|Exception Handling]]
 * [[v2-Type-System|Advanced Type System]]
+* [[v2-Advanced-Value-Types|Advanced Value Types]]
 * [[v2-Security-Practices|Security Practices]]
 * [[v2-Audit-Handling|Audit Handling]]
 * [[v2-Multi-Tenancy|Multi-Tenancy]]
 * [[v2-Testing-with-FakeDb|Testing with FakeDb]]
 * [[v2-Diagnostics-and-Telemetry|Diagnostics & Telemetry]]
 * [[v2-Supported-Databases|Supported Databases]]
+* [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]]
 * [[v2-Migration-from-v1|Migration from v1]]
+
+=== Related Packages ===
+
+* [[StormGate|StormGate (Connection Admission Control)]]
 
 === Version 1.0 (Legacy) ===
 

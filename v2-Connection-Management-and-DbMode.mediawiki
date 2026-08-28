@@ -18,16 +18,22 @@ To maximize performance and scalability, pengdows.crud adheres to a strict resou
 {| class="wikitable"
 ! Mode !! Value !! Description !! Best For
 |-
-| <code>Standard</code> || 0 || Each operation gets a fresh connection from the pool. || '''Production default''' for SQL Server, PostgreSQL, etc.
+| <code>Standard</code> || 0 || Each operation gets a fresh connection from the pool. || '''Production-supported''' for SQL Server, PostgreSQL, etc.
 |-
-| <code>KeepAlive</code> || 1 || Keeps a "sentinel" connection open to prevent database unload. || SQL Server LocalDB.
+| <code>KeepAlive</code> || 1 || Keeps a "sentinel" connection open to prevent database unload. || '''Production-supported for single-machine/embedded deployments''' — SQL Server LocalDB.
 |-
-| <code>SingleWriter</code> || 2 || '''New in 2.0:''' Uses a turnstile governor to serialize write tasks while allowing concurrent readers. || File-based SQLite, DuckDB.
+| <code>SingleWriter</code> || 2 || '''New in 2.0:''' Uses a turnstile governor to serialize write tasks while allowing concurrent readers. || '''Production-supported''' — file-based SQLite, DuckDB.
 |-
-| <code>SingleConnection</code> || 4 || All operations are serialized through one persistent connection. || SQLite <code>:memory:</code> databases, Unit Testing.
+| <code>SingleConnection</code> || 4 || All operations are serialized through one persistent connection. || '''Never production-suitable for <code>:memory:</code> databases''' (see below) — testing and ephemeral scratch data only. Structurally viable (but niche) for durable single-connection engines like Firebird embedded.
 |-
 | <code>Best</code> || 15 || '''Recommended:''' Automatically selects the optimal mode based on the connection string. || Most scenarios.
 |}
+
+'''Why <code>SingleConnection</code> against <code>:memory:</code> can never be production-suitable:''' this isn't a current limitation waiting to be fixed — it's structural. An in-memory database's entire content lives inside that one connection's process memory: there is no independent file, no server, nothing durable behind it. It cannot survive a process restart, and it cannot even survive a dropped connection — opening a fresh connection to the same <code>:memory:</code> string doesn't recover the old data, it silently creates a new, empty database. No amount of connection-repair logic changes this, because there's nothing durable to repair back to. <code>Standard</code>, <code>SingleWriter</code>, and <code>KeepAlive</code> are the three production-supported modes, each for a different deployment shape.
+
+'''What <code>KeepAlive</code> actually is — and, importantly, what it is not:''' <code>KeepAlive</code> has '''zero''' to do with performance, connection warm-up, or any kind of optimization. It exists to work around one specific, external behavior: SQL Server LocalDB automatically '''unloads the entire database''' (shuts its own engine instance down) once it notices there are no active connections for a while. Under plain <code>Standard</code> mode — open late, close early — every connection gets closed right after use, so a quiet period with no traffic lets the pool drain to zero open connections, LocalDB unloads, and the next request pays the cost of LocalDB relaunching and reattaching the database file before it can even open a connection.
+
+<code>KeepAlive</code>'s entire job is to prevent exactly that: it holds '''one''' pinned, idle connection open for the life of the <code>DatabaseContext</code>, purely so LocalDB always sees at least one active connection and never decides to unload. That sentinel connection is '''never used to run a single command''' — every real read and write still goes through its own fresh, ephemeral connection exactly like <code>Standard</code> mode. Removing the sentinel wouldn't slow down a single query; it would just let LocalDB unload during idle periods again. That's the whole feature.
 
 == Key 2.0 Features ==
 

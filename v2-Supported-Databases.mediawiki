@@ -52,6 +52,7 @@ The 2.0 dialect system ensures that your code remains portable. If you move from
 * '''Parameters:''' <code>@p1</code> → <code>$1</code>
 
 == Related Pages ==
+* [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]]
 * [[v2-Dialects|Dialects & Portability]]
 * [[v2-Connection-Management-and-DbMode|Connection & DbMode]]
 * [[v2-TableGateway|TableGateway (Core)]]

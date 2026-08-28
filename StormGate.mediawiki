@@ -1,0 +1,156 @@
+= StormGate =
+
+<code>pengdows.stormgate</code> and <code>pengdows.stormgate.EntityFrameworkCore</code> are separate, sibling NuGet packages, published from the same repository/solution as pengdows.crud but independently adoptable — you do not need pengdows.crud to use StormGate, and using StormGate does not pull in pengdows.crud. This page was previously undocumented on the wiki; the packages' own READMEs (linked below) are the canonical, most detailed reference — this page is a navigable summary.
+
+== What It Is ==
+
+A lightweight ADO.NET connection '''admission controller'''. It puts a <code>SemaphoreSlim</code> gate in front of connection opens so a traffic spike can't send a "connection storm" of simultaneous opens at your database. If the gate can't be acquired within an <code>acquireTimeout</code>, it throws <code>TimeoutException</code> immediately — fast-fail backpressure instead of unbounded queuing.
+
+== What It Is Not ==
+
+It is '''not''' a fix for SQLite/DuckDB write-locking (<code>SQLITE_BUSY</code>/"database is locked"). Those are write-serialization problems on connections that are already open — a different problem from too many opens. For that, use [[v2-Connection-Management-and-DbMode|pengdows.crud's <code>DbMode.SingleWriter</code>]] turnstile governor instead.
+
+== Quickstart (raw ADO.NET / Dapper) ==
+
+<source lang="csharp">
+using pengdows.stormgate;
+using MySqlConnector;
+
+var gate = StormGate.Create(
+    MySqlConnectorFactory.Instance,
+    connectionString,
+    maxConcurrentOpens: 32,
+    acquireTimeout: TimeSpan.FromMilliseconds(750));
+
+await using var conn = await gate.OpenAsync();
+// Use conn with Dapper, raw ADO.NET, EF Core, etc.
+// The permit releases automatically when 'conn' is disposed or closed.
+</source>
+
+<code>maxConcurrentOpens</code> bounds concurrently '''held''' connection leases, not just simultaneous open attempts — a permit is held from acquisition until the connection closes, fails to open, is disposed, or goes <code>Broken</code>. Size it for the worst case of how many leases one logical request can hold at once, multiplied by expected concurrency — not raw request throughput.
+
+== Lower-Level API: Gating Non-Connection Work ==
+
+Beyond <code>OpenAsync</code>, <code>StormGate</code> exposes <code>AcquirePermitAsync(CancellationToken)</code>/<code>AcquirePermit(CancellationToken)</code>, returning a <code>StormGatePermit</code> (<code>IDisposable</code>/<code>IAsyncDisposable</code> struct) directly — for a consumer that manages its own connection lifecycle elsewhere (this is exactly how <code>StormGateConnectionInterceptor</code>, below, enforces the same budget without opening the connection itself):
+
+<source lang="csharp">
+await using var permit = await gate.AcquirePermitAsync(ct);
+// ... do the gated work, e.g. hand a connection string to code that opens its own connection ...
+</source>
+
+== Entity Framework Core: Two Different Integration Paths ==
+
+EF Core is the one case where "just wrap the connection" doesn't work cleanly, because <code>AddDbContext</code>/<code>AddDbContextPool</code>/<code>IDbContextFactory</code> normally create connections internally from a connection string. There are two supported approaches, and the choice matters:
+
+=== Path A: Hand EF Core an Already-Gated Connection ===
+
+Open the connection through the gate yourself, then give that open connection to EF Core with <code>contextOwnsConnection: false</code>:
+
+<source lang="csharp">
+await using var connection = await gate.OpenAsync(cancellationToken);
+var options = new DbContextOptionsBuilder<AppDbContext>()
+    .UseSqlServer(connection, contextOwnsConnection: false)
+    .Options;
+await using var db = new AppDbContext(options);
+</source>
+
+'''Gotcha:''' this hands EF Core a connection wrapped in StormGate's own generic <code>DbConnection</code>/<code>DbCommand</code> types, not the provider's concrete ones. Some EF Core providers cast internally to their own concrete command/reader/parameter type somewhere in their pipeline, and that cast fails against any non-native wrapper — confirmed in production (not just tests) for:
+
+{| class="wikitable"
+! Provider !! Fails on
+|-
+| Oracle || any command at all
+|-
+| Db2 || any command at all
+|-
+| Npgsql (PostgreSQL) || <code>SaveChanges</code> (reader cast)
+|-
+| Firebird || any string-valued parameter
+|}
+
+SQLite, SQL Server, MySQL/MariaDB, and Snowflake do '''not''' cast to a concrete type and work fine through this path. If you're on one of the four providers above, use Path B instead.
+
+=== Path B: <code>StormGateConnectionInterceptor</code> (recommended for most EF Core apps) ===
+
+<code>pengdows.stormgate.EntityFrameworkCore</code>'s <code>StormGateConnectionInterceptor</code> implements EF Core's own <code>DbConnectionInterceptor</code> extension point, firing on real physical open/close events regardless of how the <code>DbContext</code> was created or pooled. It never wraps the command/connection/reader pipeline, so it has '''no exposure''' to the Path A casting failure for any provider — including all four in the table above.
+
+<source lang="csharp">
+// Register the StormGate — and, for convenience, the interceptor built from it — as
+// singletons. This is the ONE thing you must get right; see the warning below.
+services.AddSingleton(_ => StormGate.Create(
+    SqlClientFactory.Instance, connectionString, maxConcurrentOpens: 32, acquireTimeout: TimeSpan.FromSeconds(1)));
+services.AddSingleton(provider =>
+    new StormGateConnectionInterceptor(provider.GetRequiredService<StormGate>()));
+
+services.AddDbContext<AppDbContext>((provider, options) => options
+    .UseSqlServer(connectionString)
+    .UseStormGate(provider.GetRequiredService<StormGateConnectionInterceptor>()));
+</source>
+
+'''Critical: share one <code>StormGate</code>.''' The admission budget lives on the <code>StormGate</code> instance, not the interceptor. Constructing a fresh interceptor per registration is fine — constructing a '''fresh <code>StormGate</code>''' per <code>DbContext</code> registration is not: a plain <code>options =></code> callback with <code>new StormGate(...)</code> inline re-runs per request-scoped context, silently giving each request its own independent budget with zero cross-request throttling. Always resolve the <code>StormGate</code> from a singleton registration.
+
+This same shared-singleton pattern is also how you get raw ADO.NET/Dapper code and EF Core to share '''one''' admission budget against the same database: register one <code>StormGate</code> singleton, call <code>StormGate.OpenAsync()</code> directly from the Dapper code path, and hand the same instance to <code>StormGateConnectionInterceptor</code> for EF Core.
+
+=== EF Core Retry Policies Interact Badly With Fail-Fast ===
+
+If you use <code>EnableRetryOnFailure</code>, EF Core's retrying execution strategy (confirmed for SQL Server) classifies the interceptor's <code>TimeoutException</code> as transient and retries the '''entire operation''' — including re-acquiring a permit — up to <code>maxRetryCount</code> times. Against a gate that stays saturated, every retry waits out <code>acquireTimeout</code> again for nothing. This isn't a StormGate bug, but it does mean fail-fast and automatic retry are in tension: size <code>maxRetryCount</code>/<code>maxRetryDelay</code> deliberately, since worst-case latency becomes roughly <code>(maxRetryCount + 1) × acquireTimeout</code> plus retry delays.
+
+== Provider Compatibility Matrix (EF Core Interceptor) ==
+
+Production admission control (the actual throttling) works for '''every''' provider that accepts an externally-supplied connection — the interceptor only touches ADO.NET connection events, a layer no provider's command/reader casting can interfere with. A separate, narrower question is whether the provider is testable against <code>pengdows.crud.fakeDb</code> with zero real database (a testing convenience only, never a production concern — see the package's own README for the full explanation of why the two columns are independent):
+
+{| class="wikitable"
+! Provider !! Production !! fakeDb-testable
+|-
+| SQLite || Yes || Yes
+|-
+| SQL Server || Yes || Yes
+|-
+| MySQL / MariaDB (Pomelo) || Yes || Yes
+|-
+| Snowflake || Yes || Yes
+|-
+| PostgreSQL (Npgsql) || Yes || No — provider casts internally on <code>SaveChanges</code>
+|-
+| Firebird || Yes || No — provider casts internally on string parameters
+|-
+| Oracle || Yes || No — provider casts internally on any command
+|-
+| Db2 || Yes || No — provider casts internally on any command
+|-
+| DuckDB || Yes || Depends on package (see the interceptor's own README for the two DuckDB EF Core providers' different behavior)
+|}
+
+== Logging ==
+
+Pass an <code>ILogger</code> to <code>StormGate.Create(...)</code> for operational visibility: '''Warning''' on a saturation timeout (you're leaking connections, under-provisioned, or the database is the bottleneck), '''Error''' when the underlying open fails after a permit was acquired, '''Debug''' for provider resolution details.
+
+== When to Use StormGate vs. pengdows.crud ==
+
+{| class="wikitable"
+! Feature !! StormGate !! pengdows.crud
+|-
+| Primary goal || Stop connection storms || High-performance SQL-first data access
+|-
+| Complexity || Minimal (one class) || Full-featured framework
+|-
+| Admission control || Single global gate || Read/write lane separation (<code>DbMode.SingleWriter</code>)
+|-
+| Metrics || Basic (logging) || 36+ detailed metrics
+|-
+| Multi-dialect || No (provider-agnostic) || Yes (16 database-specific dialects)
+|-
+| Legacy apps || Perfect fit (Dapper, raw ADO.NET, existing EF Core) || Requires migrating data access code
+|}
+
+StormGate is explicitly a "bandage" for an existing application — breathing room without a rewrite. Migrate to pengdows.crud when you want fairness, writer-starvation prevention, drain support, and the advanced type system on top of admission control.
+
+== Full Documentation ==
+
+This page is a summary. For complete detail (permit lifecycle internals, the full limits list, DI patterns, testing without a real database via fakeDb), see the packages' own READMEs:
+* https://github.com/pengdows/pengdows.crud/blob/main/pengdows.stormgate/README.md
+* https://github.com/pengdows/pengdows.crud/blob/main/pengdows.stormgate.EntityFrameworkCore/README.md
+
+== Related Pages ==
+* [[v2-Connection-Management-and-DbMode|Connection Management & DbMode]]
+* [[v2-Home|v2 Home]]

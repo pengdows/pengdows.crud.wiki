@@ -67,15 +67,33 @@ pengdows.crud integrates with <code>Microsoft.Extensions.Logging</code>. To see 
 * '''Trace:''' Logs the SQL statement '''and''' all parameter values (development only).
 
 === OpenTelemetry Integration ===
-Because pengdows.crud uses standard ADO.NET providers, it works seamlessly with existing OpenTelemetry instrumentations:
+Because pengdows.crud uses standard ADO.NET providers, it works seamlessly with existing OpenTelemetry instrumentations. It also emits '''its own''' tracing spans — the <code>.AddSource("pengdows.crud")</code> line below isn't boilerplate, it's what unlocks that:
 
 <source lang="csharp">
 services.AddOpenTelemetry()
     .WithTracing(builder => builder
-        .AddSource("pengdows.crud")
-        .AddSqlClientInstrumentation()
-        .AddNpgsqlInstrumentation());
+        .AddSource("pengdows.crud")       // pengdows.crud's own spans — see below
+        .AddSqlClientInstrumentation()    // provider-level spans (SQL Server)
+        .AddNpgsqlInstrumentation());     // provider-level spans (PostgreSQL)
 </source>
+
+'''What pengdows.crud's own spans give you that provider-level instrumentation doesn't:''' every real command execution (<code>ExecuteNonQueryAsync</code>, and every scalar/reader method, since they all route through the same internal path) creates a span carrying:
+
+{| class="wikitable"
+! Tag !! Contains
+|-
+| <code>db.system</code> || Detected product, lowercased (e.g. <code>"postgresql"</code>)
+|-
+| <code>db.name</code> || The context's name
+|-
+| <code>db.statement</code> || The actual query text as built — parameterized, never interpolated literal values, since <code>Query</code> is built through the normal parameter-binding path
+|-
+| <code>db.operation</code> || <code>"ExecuteNonQuery"</code> or <code>"ExecuteReader"</code>
+|-
+| <code>pengdows.context_id</code> || The owning <code>DatabaseContext</code>'s root ID — the same tag the <code>pengdows.crud.opentelemetry</code> metrics adapter uses internally to attribute activity, so you can correlate a trace span with which <code>DatabaseContext</code> instance produced it in a multi-context (e.g. multi-tenant) application
+|}
+
+This works with '''zero extra packages''' — no `pengdows.crud.opentelemetry` install required, just the `.AddSource("pengdows.crud")` line above against your existing `TracerProviderBuilder`. This is distinct from that metrics package, which exports counters/histograms, not trace spans — see [[v2-Type-System|the type system page]]... actually see `docs/opentelemetry-metrics.md` in the repo for that separate capability.
 
 == Health Checks ==
 

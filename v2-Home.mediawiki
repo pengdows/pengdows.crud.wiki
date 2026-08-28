@@ -42,6 +42,7 @@ If product detection cannot identify the database, the library falls back to the
 * [[v2-Quick-Start-Guide|Quick Start Guide]]
 * [[v2-TableGateway|TableGateway]]
 * [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]]
+* [[v2-SqlContainer|SqlContainer]]
 * [[v2-Batch-Operations|Batch Operations]]
 * [[v2-Streaming|Streaming]]
 * [[v2-Connection-Management-and-DbMode|Connection Management and DbMode]]

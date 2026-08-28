@@ -65,6 +65,24 @@ public class WebAuditResolver : IAuditValueResolver
 * '''User Audit Columns:''' If your entity uses <code>[CreatedBy]</code> or <code>[LastUpdatedBy]</code>, you '''must''' provide an <code>IAuditValueResolver</code>. Failure to do so will result in an <code>InvalidOperationException</code> at runtime.
 * '''Timestamp-Only Audit:''' If you only use <code>[CreatedOn]</code> and <code>[LastUpdatedOn]</code>, the framework can operate without a resolver by using <code>DateTime.UtcNow</code>.
 
+== AuditCreationPolicy: who wins when both the entity and the resolver have a value? ==
+
+'''This directly affects whether a caller-supplied value can override your audit resolver — read this before binding a request model onto an audited entity.''' <code>ITableGateway</code>/<code>IPrimaryKeyTableGateway</code> expose a settable <code>AuditCreationPolicy</code> property, checked only on <code>CreateAsync</code> (updates always use the resolver for <code>LastUpdatedBy</code>/<code>LastUpdatedOn</code>, unconditionally):
+
+{| class="wikitable"
+! Policy !! Behavior
+|-
+| <code>PreserveExplicitValues</code> (default) || If the entity's <code>CreatedBy</code>/<code>CreatedOn</code> already holds a non-default value (non-empty string, non-zero numeric ID, non-empty <code>Guid</code>, non-default timestamp) when <code>CreateAsync</code> is called, that value is kept as-is — the resolver's value is discarded for that field. Intended for imports/migrations that need to carry an original creation timestamp/author from the source system.
+|-
+| <code>Authoritative</code> || Always overwrites <code>CreatedBy</code>/<code>CreatedOn</code> with the resolver's value, ignoring anything already on the entity.
+|}
+
+<source lang="csharp">
+gateway.AuditCreationPolicy = AuditCreationPolicy.Authoritative;
+</source>
+
+'''Why this matters for security:''' the default (<code>PreserveExplicitValues</code>) means an application that binds an incoming request DTO directly onto an entity with audit columns — without explicitly setting <code>Authoritative</code> — lets a caller supply their own <code>CreatedBy</code> value, and that value is trusted and persisted as the actual creator rather than being overwritten by your resolver's real identity. Set <code>AuditCreationPolicy = AuditCreationPolicy.Authoritative</code> on any gateway whose <code>CreateAsync</code> might receive an entity populated from untrusted input.
+
 == Performance and Batching ==
 
 When performing batch operations (like <code>CreateAsync</code> with a collection), pengdows.crud optimizes audit handling by calling <code>Resolve()</code> '''once''' for the entire batch. This ensures that all entities in a single batch receive the exact same audit timestamp and user ID, while minimizing the overhead of security context lookups.
@@ -73,7 +91,7 @@ When performing batch operations (like <code>CreateAsync</code> with a collectio
 
 * '''Register as a Singleton:''' <code>TableGateway</code> is a Singleton, so <code>IAuditValueResolver</code> must also be a Singleton to avoid a captive dependency. For web apps, implement it using <code>IHttpContextAccessor</code> (which is itself a singleton backed by <code>AsyncLocal</code>) so that <code>Resolve()</code> reads the current request's <code>HttpContext</code> at call time rather than at construction time.
 * '''Use Stable Identifiers:''' Prefer stable surrogate IDs (like a GUID or an Integer ID) for the <code>UserId</code> instead of usernames that might change over time.
-* '''Trust the Framework:''' Don't manually set audit fields in your business logic; let the <code>TableGateway</code> handle it automatically to ensure consistency across your entire application.
+* '''Trust the Framework — but verify your policy:''' don't manually set audit fields in trusted business logic; let the <code>TableGateway</code> handle it. This guidance assumes the default <code>PreserveExplicitValues</code> policy is intentional for your use case — if entities can arrive from request-model binding or any other untrusted source, set <code>AuditCreationPolicy.Authoritative</code> explicitly (see above) rather than relying on "the framework handles it" to also mean "untrusted input can't override it."
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

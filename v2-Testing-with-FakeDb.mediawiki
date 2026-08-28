@@ -199,7 +199,7 @@ Assert.Contains("ON CONFLICT", sc.Query.ToString());
 
 === Inspecting Created Connections ===
 
-The factory keeps a list of every connection it created, allowing you to inspect commands, parameters, and transaction states after test execution.
+The factory keeps a list of every connection it created (<code>factory.CreatedConnections</code>, <code>IReadOnlyList<fakeDbConnection></code>), allowing you to inspect commands, parameters, and transaction states after test execution. See "Asserting on Captured SQL and Parameters" below for what each connection actually exposes.
 
 <source lang="csharp">
 var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
@@ -207,12 +207,46 @@ var context = new DatabaseContext("test", factory);
 
 // ... run operations ...
 
-// Inspect what commands were executed
 foreach (var conn in factory.CreatedConnections)
 {
-    // conn.ExecutedCommands lists all commands run on this connection
+    foreach (var cmd in conn.ExecutedNonQueryCommands)
+    {
+        // cmd.CommandText, cmd.Parameters
+    }
 }
 </source>
+
+== Asserting on Captured SQL and Parameters ==
+
+Every executed command is captured as an immutable <code>CapturedCommand</code>, letting you assert on exact SQL text and parameter values without a real database:
+
+<source lang="csharp">
+public sealed record CapturedCommand(string CommandText, IReadOnlyList<CapturedParameter> Parameters);
+public sealed record CapturedParameter(string Name, object? Value);
+</source>
+
+<code>fakeDbConnection</code> exposes these on the connection instance (also reachable via <code>IFakeDbConnection</code>):
+
+* <code>ExecutedNonQueryCommands</code> / <code>ExecutedReaderCommands</code> — <code>List<CapturedCommand></code>, populated automatically on every <code>ExecuteNonQuery</code>/<code>ExecuteReader</code> call. Parameter values are captured '''at execution time''', not by reference, so mutating your entity afterward doesn't retroactively change what the assertion sees.
+* <code>CreatedCommands</code> — every <code>fakeDbCommand</code> the connection has created, for lower-level inspection.
+* <code>OpenCount</code> / <code>OpenAsyncCount</code> / <code>CloseCount</code> / <code>DisposeCount</code> — lifecycle counters, useful for proving pengdows.crud's open-late/close-early behavior in a given `DbMode`.
+
+<source lang="csharp">
+var conn = factory.CreatedConnections.Single();
+var insert = conn.ExecutedNonQueryCommands.Single();
+Assert.Contains("INSERT INTO", insert.CommandText);
+Assert.Equal("tester", insert.Parameters.Single(p => p.Name == "i0").Value);
+</source>
+
+=== Command-text-keyed stubbing and failure injection ===
+
+Beyond the basic enqueue-a-result pattern, results and failures can be tied to a specific SQL string rather than affecting every command indiscriminately:
+
+* <code>SetScalarResultForCommand(string commandText, object? value)</code> — stub a scalar result only for commands matching that exact text.
+* <code>SetCommandFailure(string commandText, Exception exception)</code> — fail only a specific command by text match, leaving everything else on the connection working normally. Also available on <code>fakeDbFactory</code> to apply across every connection it creates.
+* <code>EnqueueReaderResult(IEnumerable<Dictionary<string, object?>> rows)</code> and <code>EnqueueMultiResultReader(IEnumerable<IEnumerable<Dictionary<string, object?>>> resultSets)</code> — the latter simulates a multi-result-set reader (e.g. an INSERT followed by a trailing <code>SELECT LAST_INSERT_ID()</code>).
+* <code>SetFailAfterOpenCount(int openCount)</code>, <code>BreakConnection(bool skipFirst = false)</code>, <code>SetFailOnBeginTransaction(bool shouldFail = true)</code> — targeted failure injection beyond a blanket failure mode.
+* <code>fakeDbFactory.SetGlobalFailureMode(ConnectionFailureMode mode, int? failAfterCount = null, Exception? customException = null)</code> — apply a failure mode (e.g. fail every Nth connection open) across every connection the factory creates, rather than configuring each connection individually.
 
 == Best Practices ==
 

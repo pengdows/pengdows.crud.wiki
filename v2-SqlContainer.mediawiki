@@ -1,0 +1,103 @@
+= SqlContainer =
+
+<code>ISqlContainer</code> is the SQL-building and execution layer underneath both [[v2-TableGateway|TableGateway]] and [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]] — and is also the right tool for hand-written SQL that doesn't fit either gateway's shape. This page was previously missing for v2 entirely (only a v1 page existed); it supersedes that page, which is stale relative to the current API (missing method names, missing databases, and missing stored-procedure detail added since).
+
+== Construction ==
+
+<source lang="csharp">
+using var sc = context.CreateSqlContainer();          // empty, build the query yourself
+using var sc2 = context.CreateSqlContainer("SELECT 1"); // pre-seeded query text
+</source>
+
+== Building SQL ==
+
+<code>Query</code> is a <code>StringBuilder</code> — append to it directly. Parameters are added via <code>AddParameterWithValue</code>/<code>AddParameter</code>/<code>CreateDbParameter</code>, and rendered into the query text with <code>MakeParameterName</code> (dialect-correct: <code>@name</code>, <code>:name</code>, or positional <code>?</code>).
+
+<source lang="csharp">
+using var sc = context.CreateSqlContainer();
+sc.Query.Append("SELECT * FROM ").Append(sc.WrapObjectName("Users")).Append(" WHERE ")
+  .Append(sc.WrapObjectName("Id")).Append(" = ");
+var p = sc.AddParameterWithValue("userId", DbType.Int32, 42);
+sc.Query.Append(sc.MakeParameterName(p));
+
+await using var reader = await sc.ExecuteReaderAsync();
+</source>
+
+Always use <code>WrapObjectName</code> for identifiers — never hand-write quoting. It handles schema-qualified names too: <code>WrapObjectName("dbo.mytable")</code> produces <code>"dbo"."mytable"</code>/<code>[dbo].[mytable]</code>/etc. as appropriate for the active dialect.
+
+== Execution Methods ==
+
+All return <code>ValueTask</code>:
+
+* <code>ExecuteNonQueryAsync(CommandType commandType = CommandType.Text)</code> — INSERT/UPDATE/DELETE, returns affected row count
+* <code>ExecuteScalarRequiredAsync&lt;T&gt;(...)</code> / <code>ExecuteScalarOrNullAsync&lt;T&gt;(...)</code> — single value, required vs. nullable
+* <code>TryExecuteScalarAsync&lt;T&gt;(...)</code> — scalar with result metadata instead of throwing
+* <code>ExecuteReaderAsync(...)</code> — returns <code>ITrackedReader</code> (a connection lease — see [[v2-Connection-Management-and-DbMode]])
+
+== Clone() ==
+
+<code>Clone()</code>/<code>Clone(IDatabaseContext)</code> reuse a built SQL structure with different parameter values or against a different context/dialect (re-rendering the same logical query for another database). '''Clone deep-copies every parameter''' into independent <code>DbParameter</code> instances — mutating a parameter's value on the clone never affects the original, and vice versa. This is a real guarantee, not just an implementation detail: it means a cloned container is safe to reuse in a loop without the previous iteration's values bleeding through.
+
+== Calling Stored Procedures ==
+
+Two patterns, depending on whether you need a captured return value.
+
+=== Automatic (the common case) ===
+
+Put the bare procedure name as the query text, add parameters normally (set <code>.Direction</code> for OUT/INOUT parameters), then execute with <code>CommandType.StoredProcedure</code>. The container detects this command type and rewrites the query into dialect-correct call syntax internally before executing it as <code>CommandType.Text</code> — you never write per-database procedure-call syntax yourself.
+
+<source lang="csharp">
+using var sc = context.CreateSqlContainer("MyProc");
+sc.AddParameterWithValue("id", DbType.Int32, 42);
+var outParam = sc.AddParameterWithValue("result", DbType.String, "");
+outParam.Direction = ParameterDirection.Output;
+
+await sc.ExecuteNonQueryAsync(CommandType.StoredProcedure);
+// outParam.Value now holds the OUT parameter's value
+</source>
+
+=== Capturing a return value (SQL Server only) ===
+
+Use <code>WrapForCreateWithReturn()</code>, <code>WrapForUpdateWithReturn()</code>, or <code>WrapForDeleteWithReturn()</code> — all three are equivalent; pick whichever name fits your call site semantically — instead of the <code>CommandType.StoredProcedure</code> path:
+
+<source lang="csharp">
+using var sc = context.CreateSqlContainer("dbo.ReturnFive");
+var wrapped = sc.WrapForUpdateWithReturn();
+sc.Clear();
+sc.Query.Append(wrapped);
+// wrapped == "DECLARE @__ret INT;\nEXEC @__ret = dbo.ReturnFive;\nSELECT @__ret;"
+
+var returnValue = await sc.ExecuteScalarOrNullAsync<int>();
+</source>
+
+Return-value capture only works on <code>ProcWrappingStyle.Exec</code> (SQL Server) — every other dialect throws <code>NotSupportedException</code> if you try it. <code>ProcWrappingStyle.None</code> (SQLite, DuckDB) means stored procedures aren't supported at all: any stored-proc call throws <code>NotSupportedException</code> regardless of which pattern you use.
+
+=== Per-database call syntax ===
+
+{| class="wikitable"
+! Style !! Databases !! Generated syntax
+|-
+| <code>Exec</code> || SQL Server || <code>EXEC proc arg1, arg2</code> — space-separated, '''not''' parenthesized. Output-capable parameters get an <code> OUTPUT</code> suffix appended after that specific argument.
+|-
+| <code>Call</code> || MySQL, MariaDB, Db2 || <code>CALL proc(arg1, arg2)</code>
+|-
+| <code>Oracle</code> || Oracle || <code>BEGIN proc(arg1, arg2); END;</code> (PL/SQL anonymous block)
+|-
+| <code>PostgreSQL</code> || PostgreSQL, CockroachDB, YugabyteDB || '''<code>ExecutionType</code>-branched:''' <code>SELECT * FROM func(args)</code> for <code>Read</code>, <code>CALL proc(args)</code> for <code>Write</code> (requires PostgreSQL 11+; pre-11 has no <code>CALL</code>, functions only)
+|-
+| <code>ExecuteProcedure</code> || Firebird || '''<code>ExecutionType</code>-branched:''' <code>SELECT * FROM proc(args)</code> for <code>Read</code>, <code>EXECUTE PROCEDURE proc(args)</code> for <code>Write</code>. Firebird disallows empty <code>()</code> — omitted entirely when there are no arguments.
+|-
+| <code>None</code> || SQLite, DuckDB || Unsupported — throws <code>NotSupportedException</code>
+|}
+
+For PostgreSQL and Firebird, pass the correct <code>ExecutionType</code> to whichever execution method you call — it determines which of the two syntaxes gets generated, not just an execution hint.
+
+== HasWhereAppended ==
+
+A flag your own custom-SQL code sets and checks to track whether a <code>WHERE</code> clause has already been started, so conditionally-appended predicates know whether to prepend <code>WHERE</code> or <code>AND</code>. Not enforced by the container itself — it's a convenience flag for your own SQL-building code.
+
+== Related Pages ==
+* [[v2-TableGateway|TableGateway (Core)]]
+* [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]]
+* [[v2-Connection-Management-and-DbMode|Connection & DbMode]]
+* [[v2-Dialects|Dialects & Portability]]
