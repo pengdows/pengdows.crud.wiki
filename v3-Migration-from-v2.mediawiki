@@ -28,6 +28,8 @@ This page documents the public-API differences between pengdows.crud '''v2.0.5''
 | <code>IReadOnlyViolation</code> marker interface added || Additive
 |-
 | New <code>ISqlDialect</code> capability flags and <code>IDatabaseContextConfiguration</code> properties || Additive
+|-
+| <code>DbMode.KeepAlive</code> renamed to <code>PreventDatabaseUnload</code> || Source-compatible — <code>KeepAlive</code> remains as an <code>[Obsolete]</code> alias with the same underlying value
 |}
 
 == Breaking Changes ==
@@ -149,3 +151,7 @@ Task<IDatabaseContext> CreateAsync(
 </source>
 
 The shipped <code>DefaultDatabaseContextFactory</code> overrides this correctly; the interface's own default implementation is fake-async (blocks and ignores the cancellation token) and exists only so a custom <code>IDatabaseContextFactory</code> implementer isn't forced to implement it immediately — but should override it for genuine non-blocking behavior. Ordinary synchronous <code>DatabaseContext</code> construction is unaffected and unchanged.
+
+=== DbMode.KeepAlive renamed to PreventDatabaseUnload ===
+
+The <code>DbMode</code> value that keeps one idle sentinel connection open (to stop SQL Server LocalDB, Firebird SuperServer, and similar engines from unloading during a quiet period) is now called <code>PreventDatabaseUnload</code>. <code>KeepAlive</code> still exists and still compiles — <code>KeepAlive = PreventDatabaseUnload</code>, marked <code>[Obsolete("Use PreventDatabaseUnload.")]</code> — so existing v2 code keeps working with a build warning, not an error. There is no other behavior change: same value (<code>1</code>), same sentinel mechanism (one held-open, never-used-for-work connection, released and re-created if it goes bad). Update references to the new name to clear the warning; there's no urgency beyond that.

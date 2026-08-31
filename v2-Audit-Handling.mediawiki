@@ -65,23 +65,13 @@ public class WebAuditResolver : IAuditValueResolver
 * '''User Audit Columns:''' If your entity uses <code>[CreatedBy]</code> or <code>[LastUpdatedBy]</code>, you '''must''' provide an <code>IAuditValueResolver</code>. Failure to do so will result in an <code>InvalidOperationException</code> at runtime.
 * '''Timestamp-Only Audit:''' If you only use <code>[CreatedOn]</code> and <code>[LastUpdatedOn]</code>, the framework can operate without a resolver by using <code>DateTime.UtcNow</code>.
 
-== AuditCreationPolicy: who wins when both the entity and the resolver have a value? ==
+== v2.0.5's fixed behavior: the entity's own value always wins over the resolver ==
 
-'''This directly affects whether a caller-supplied value can override your audit resolver — read this before binding a request model onto an audited entity.''' <code>ITableGateway</code>/<code>IPrimaryKeyTableGateway</code> expose a settable <code>AuditCreationPolicy</code> property, checked only on <code>CreateAsync</code> (updates always use the resolver for <code>LastUpdatedBy</code>/<code>LastUpdatedOn</code>, unconditionally):
+'''This directly affects whether a caller-supplied value can override your audit resolver — read this before binding a request model onto an audited entity.''' In '''v2.0.5''', <code>CreateAsync</code>'s <code>CreatedBy</code>/<code>CreatedOn</code> handling is '''hardcoded''' to what a later release calls "preserve explicit values": if the entity's <code>CreatedBy</code>/<code>CreatedOn</code> already holds a non-default value (non-empty string, non-zero numeric ID, non-empty <code>Guid</code>, non-default timestamp) when <code>CreateAsync</code> is called, that value is kept as-is and the resolver's value is discarded for that field. Updates always use the resolver for <code>LastUpdatedBy</code>/<code>LastUpdatedOn</code>, unconditionally.
 
-{| class="wikitable"
-! Policy !! Behavior
-|-
-| <code>PreserveExplicitValues</code> (default) || If the entity's <code>CreatedBy</code>/<code>CreatedOn</code> already holds a non-default value (non-empty string, non-zero numeric ID, non-empty <code>Guid</code>, non-default timestamp) when <code>CreateAsync</code> is called, that value is kept as-is — the resolver's value is discarded for that field. Intended for imports/migrations that need to carry an original creation timestamp/author from the source system.
-|-
-| <code>Authoritative</code> || Always overwrites <code>CreatedBy</code>/<code>CreatedOn</code> with the resolver's value, ignoring anything already on the entity.
-|}
+'''There is no toggle for this in v2.0.5''' — a settable <code>AuditCreationPolicy</code> property (with a <code>PreserveExplicitValues</code>/<code>Authoritative</code> choice) was added afterward and is not part of any released 2.x version; see [[v3-Migration-from-v2#AuditCreationPolicy_on_both_gateway_interfaces|the v3 migration page]] if you're on that branch. If you need v2.0.5's <code>CreateAsync</code> to always trust the resolver over a caller-supplied value, you must reset <code>CreatedBy</code>/<code>CreatedOn</code> to their default values on the entity yourself before calling <code>CreateAsync</code> — there is no gateway-level override.
 
-<source lang="csharp">
-gateway.AuditCreationPolicy = AuditCreationPolicy.Authoritative;
-</source>
-
-'''Why this matters for security:''' the default (<code>PreserveExplicitValues</code>) means an application that binds an incoming request DTO directly onto an entity with audit columns — without explicitly setting <code>Authoritative</code> — lets a caller supply their own <code>CreatedBy</code> value, and that value is trusted and persisted as the actual creator rather than being overwritten by your resolver's real identity. Set <code>AuditCreationPolicy = AuditCreationPolicy.Authoritative</code> on any gateway whose <code>CreateAsync</code> might receive an entity populated from untrusted input.
+'''Why this matters for security:''' an application that binds an incoming request DTO directly onto an entity with audit columns lets a caller supply their own <code>CreatedBy</code> value, and in v2.0.5 that value is '''always''' trusted and persisted as the actual creator — the resolver never gets a chance to override it. If entities in your create path can originate from untrusted/client-bound input, strip <code>CreatedBy</code>/<code>CreatedOn</code> back to their default values on the entity before calling <code>CreateAsync</code>.
 
 == Performance and Batching ==
 
@@ -91,7 +81,7 @@ When performing batch operations (like <code>CreateAsync</code> with a collectio
 
 * '''Register as a Singleton:''' <code>TableGateway</code> is a Singleton, so <code>IAuditValueResolver</code> must also be a Singleton to avoid a captive dependency. For web apps, implement it using <code>IHttpContextAccessor</code> (which is itself a singleton backed by <code>AsyncLocal</code>) so that <code>Resolve()</code> reads the current request's <code>HttpContext</code> at call time rather than at construction time.
 * '''Use Stable Identifiers:''' Prefer stable surrogate IDs (like a GUID or an Integer ID) for the <code>UserId</code> instead of usernames that might change over time.
-* '''Trust the Framework — but verify your policy:''' don't manually set audit fields in trusted business logic; let the <code>TableGateway</code> handle it. This guidance assumes the default <code>PreserveExplicitValues</code> policy is intentional for your use case — if entities can arrive from request-model binding or any other untrusted source, set <code>AuditCreationPolicy.Authoritative</code> explicitly (see above) rather than relying on "the framework handles it" to also mean "untrusted input can't override it."
+* '''Trust the Framework — but verify your input path:''' don't manually set audit fields in trusted business logic; let the <code>TableGateway</code> handle it. In v2.0.5 there is no policy knob to change this — if entities can arrive from request-model binding or any other untrusted source, explicitly reset <code>CreatedBy</code>/<code>CreatedOn</code> to their defaults before calling <code>CreateAsync</code> (see above) rather than relying on "the framework handles it" to also mean "untrusted input can't override it."
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

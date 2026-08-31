@@ -25,10 +25,11 @@ templates, and related gateway caches after a schema or mapping change.
 <code>GetPoolStatisticsSnapshot(PoolLabel)</code> reports pool slots, queue depth, turnstile waits,
 timeouts, cancellations, and disabled/forbidden state.
 
-<code>MaxQueuedReads</code> and <code>MaxQueuedWrites</code> independently bound admission queues;
-<code>0</code> disables queueing and <code>null</code> uses the governor default.
-<code>EnforceUniqueConnectionString</code> upgrades duplicate live-context detection from a warning
-to a construction-time exception.
+<code>MaxQueuedReads</code>/<code>MaxQueuedWrites</code> (independent admission-queue bounds) and
+<code>EnforceUniqueConnectionString</code> (upgrades duplicate live-context detection from a warning
+to a construction-time exception) are '''not''' in v2.0.5 — they were added afterward. See
+[[v3-Migration-from-v2#New_capability_flags_and_configuration_properties|the v3 migration page]] if
+you're on that branch.
 
 == UUID7 byte formats ==
 
