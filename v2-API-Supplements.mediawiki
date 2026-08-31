@@ -1,0 +1,45 @@
+= v2 API Supplements and Support Status =
+
+This page covers public capabilities that are easy to miss in the main three-tier API pages,
+plus declared APIs that are not currently wired into runtime behavior.
+
+== SQL container helpers ==
+
+<code>SqlContainerExtensions</code> provides fluent helpers for custom SQL: <code>AppendQuery</code>,
+<code>AppendName</code>, <code>AppendParam</code>, <code>AppendWhere</code>, <code>AppendAnd</code>,
+<code>AppendEquals</code>, <code>AppendIn</code>, <code>AppendComma</code>, and
+<code>AppendCloseParen</code>. <code>AppendName</code> quotes identifiers through the active dialect;
+<code>AppendQuery</code> is an escape hatch, so values must still be parameters.
+
+<code>ExecuteReaderSingleRowAsync</code> requests <code>CommandBehavior.SingleRow</code> when the
+concrete container is available.
+
+== Gateway and context diagnostics ==
+
+<code>BaseTableGateway&lt;TEntity&gt;.BuildWhereByPrimaryKey(...)</code> adds a parameterized natural-key
+predicate to an existing container. <code>ClearCaches()</code> clears compiled reader plans, query
+templates, and related gateway caches after a schema or mapping change.
+
+<code>IDatabaseContext</code> exposes <code>GetSupportedIsolationLevels()</code>,
+<code>GetBaseSessionSettings()</code>, and <code>GetReadOnlySessionSettings()</code> for diagnostics.
+<code>GetPoolStatisticsSnapshot(PoolLabel)</code> reports pool slots, queue depth, turnstile waits,
+timeouts, cancellations, and disabled/forbidden state.
+
+<code>MaxQueuedReads</code> and <code>MaxQueuedWrites</code> independently bound admission queues;
+<code>0</code> disables queueing and <code>null</code> uses the governor default.
+<code>EnforceUniqueConnectionString</code> upgrades duplicate live-context detection from a warning
+to a construction-time exception.
+
+== UUID7 byte formats ==
+
+<code>NewUuid7Bytes(Span&lt;byte&gt;)</code> writes .NET <code>Guid</code> mixed-endian order, while
+<code>NewUuid7RfcBytes(Span&lt;byte&gt;)</code> writes RFC/network big-endian order. UUID7 monotonicity
+is per thread only; it is not a process-wide or cross-machine ordering guarantee.
+
+== Declared but not wired ==
+
+<code>IDataReaderMapper</code>/<code>MapperOptions</code> are not externally usable because the only
+implementation is internal. The attributes in <code>pengdows.crud.types.attributes.WeirdTypeAttributes</code>
+are constructible but are not consumed by SQL generation, mapping, or coercion. Applying them
+has no effect. <code>TypeCoercionOptions.JsonPreference</code> is not read, and <code>TimePolicy</code>
+is not externally configurable through the normal gateway/context surface.
