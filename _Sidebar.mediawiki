@@ -30,6 +30,10 @@
 * [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]]
 * [[v2-Migration-from-v1|Migration from v1]]
 
+=== Version 3.0 (In Progress) ===
+
+* [[v3-Migration-from-v2|Migration from v2]]
+
 === Related Packages ===
 
 * [[StormGate|StormGate (Connection Admission Control)]]

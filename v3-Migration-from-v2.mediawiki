@@ -1,0 +1,151 @@
+= Migrating from v2 to v3 =
+
+This page documents the public-API differences between pengdows.crud '''v2.0.5''' and '''3.0'''. Unlike the 1.0 → 2.0 jump, 3.0 does not rename or restructure the core three-tier gateway API — <code>TableGateway</code>, <code>PrimaryKeyTableGateway</code>, and <code>ISqlContainer</code> all keep their v2 shapes. The breaking changes here are narrower and mostly fall into one category: removing public surface that was never actually reachable or safe to use, found during an internal API-surface audit. Everything else new in 3.0 is additive.
+
+== Summary of Changes ==
+
+{| class="wikitable"
+! Category !! Impact
+|-
+| <code>IEphemeralSecureString</code> removed entirely || High only if you referenced it directly — it was never wired into any production code path
+|-
+| <code>IConnectionLocalState</code> made internal || Low — only reachable via an already-internal interface; no legitimate external consumer existed
+|-
+| <code>ILockerAsync</code> made internal || Low — same reasoning; every implementation was already internal
+|-
+| <code>IDatabaseContext.DataSource</code> removed || Medium if you used it — it was a governance bypass (raw connections outside pooling/session-settings/disposal tracking), not a supported escape hatch
+|-
+| <code>TypeCoercionOptions</code> made internal || None — the type had zero real configurability even while public; nothing constructed it directly
+|-
+| <code>BeginTransaction</code>/<code>BeginTransactionAsync</code> gained a policy parameter || Additive for normal callers (has a default); relevant only if you implement <code>IDatabaseContext</code> yourself
+|-
+| <code>DataReaderMapper</code> made public || Additive — new capability, was previously unreachable despite its interface being public
+|-
+| <code>ITenantContextRegistry</code> gained lease/async methods || Additive
+|-
+| <code>AuditCreationPolicy</code> added to both gateway interfaces || Additive, but security-relevant — see below
+|-
+| <code>IReadOnlyViolation</code> marker interface added || Additive
+|-
+| New <code>ISqlDialect</code> capability flags and <code>IDatabaseContextConfiguration</code> properties || Additive
+|}
+
+== Breaking Changes ==
+
+=== IEphemeralSecureString removed ===
+
+<code>IEphemeralSecureString</code>/<code>EphemeralSecureString</code> (and its <code>Reveal()</code>/<code>WithRevealed()</code>/<code>WithRevealedAsync()</code> methods) is gone in 3.0. It was a real, working mechanism — AES-encrypted at construction, decrypted only inside a reveal call, auto-zeroed after a short window, zeroed on dispose — designed to keep connection-string passwords out of plain memory. It was removed because it was never actually wired into <code>DatabaseContextConfiguration</code>, connection-string handling, or provider loading anywhere in the library; it had zero production call sites, only its own unit test. If you referenced this type directly, there is no direct replacement in 3.0 — the design was intentionally not lost (see the pengdows.crud repository's <code>docs/planning/future-work.md</code> for the full history) but was not re-added as of this release.
+
+=== IConnectionLocalState and ILockerAsync made internal ===
+
+Both interfaces are gone from the public surface in 3.0 (moved from <code>public interface</code> to <code>internal interface</code>). Neither was ever genuinely reachable: every implementation of <code>ILockerAsync</code> (<code>RealAsyncLocker</code>, <code>ReusableAsyncLocker</code>, <code>NoOpAsyncLocker</code>) was already <code>internal sealed</code>, and its only consumer (<code>ITrackedConnection.GetLock()</code>) was declared on an already-internal interface — so a consumer could never obtain, construct, or meaningfully implement one even in v2. Same story for <code>IConnectionLocalState</code>: its mutator methods (<code>DisablePrepare()</code>, <code>Reset()</code>, <code>MarkShapePrepared()</code>) are internal prepared-statement bookkeeping, and its only exposure point (<code>ITrackedConnection.LocalState</code>) was itself on an internal interface. If your code compiled against these types in v2, it was doing so against dead public surface with no real capability behind it — there is nothing to migrate to, because there was nothing these interfaces let you actually do.
+
+=== IDatabaseContext.DataSource removed ===
+
+The <code>DataSource</code> property (which returned a raw <code>DbDataSource</code>) is removed from <code>IDatabaseContext</code> (and therefore from <code>ITransactionContext</code>, which extends it). This was not a capability the library intended to expose: any caller holding an <code>IDatabaseContext</code> or <code>ITransactionContext</code> could call <code>DataSource.CreateConnection()</code> to obtain a raw provider connection entirely outside pengdows.crud's own governor accounting, session-settings application, and disposal tracking — a bypass of the exact guarantees the library exists to provide. It was public since the 2.0 rewrite by oversight, caught during an audit of the project's own "no ungoverned raw-connection path" claims, and moved to an existing internal-only channel (the same one <code>GetConnection</code> already used).
+
+'''If you used <code>context.DataSource</code> for anything, there is no supported public replacement''' — by design. Use the library's own connection-governed APIs (<code>CreateSqlContainer</code>, <code>BeginTransaction</code>/<code>BeginTransactionAsync</code>) instead of reaching for a raw provider connection.
+
+=== TypeCoercionOptions made internal ===
+
+<code>TypeCoercionOptions</code> (<code>TimePolicy</code>, <code>Provider</code>, and formerly <code>JsonPreference</code>) moved from <code>public sealed record</code> to <code>internal sealed record</code>. This is a plain concrete class, not tracked by the library's public-interface baseline, so it carries no formal API-baseline impact — but if you referenced the type name directly, it will no longer compile. In practice this type provided zero real configurability even while public: nothing in <code>pengdows.crud.abstractions</code> ever accepted or returned it, its only "public" consumer (<code>TypeCoercionHelper.Coerce(...)</code>) was itself declared on an internal static class, and no constructor parameter or settable property anywhere let a caller supply a custom instance. Its <code>JsonPreference</code> field was also fully dead — declared, defaulted, and never read anywhere, even internally — and was removed as part of the same change; <code>TimePolicy</code> is still read internally but remains unreachable externally. The public <code>JsonPassThrough</code> enum (<code>pengdows.crud.abstractions</code>) was deliberately '''not''' removed, since deleting public enum surface is its own decision independent of this internal-visibility change.
+
+=== BeginTransaction / BeginTransactionAsync gained an IsolationResolutionPolicy parameter ===
+
+Both the <code>IsolationProfile</code> overloads of <code>BeginTransaction</code> and <code>BeginTransactionAsync</code> on <code>IDatabaseContext</code> gained a third parameter:
+
+<source lang="csharp">
+// v2
+ITransactionContext BeginTransaction(IsolationProfile isolationProfile, ExecutionType executionType = ExecutionType.Write);
+
+// v3
+ITransactionContext BeginTransaction(
+    IsolationProfile isolationProfile,
+    ExecutionType executionType = ExecutionType.Write,
+    IsolationResolutionPolicy policy = IsolationResolutionPolicy.AllowHigher);
+</source>
+
+The new parameter defaults to <code>IsolationResolutionPolicy.AllowHigher</code>, which is the same behavior v2 always had (never silently weakens isolation). '''Ordinary callers do not need to change anything''' — existing call sites like <code>Context.BeginTransaction(IsolationProfile.SafeNonBlockingReads)</code> keep compiling and behaving identically. This only matters if you have your own concrete implementation of <code>IDatabaseContext</code> (a custom test double or wrapper, not the shipped <code>DatabaseContext</code>) — that implementation's method signature must add the new parameter to keep satisfying the interface.
+
+The same policy parameter was added to <code>IIsolationResolver.Resolve</code>/<code>ResolveWithDetail</code> as new overloads, with the original overloads retained unchanged — purely additive there.
+
+== Additive Changes ==
+
+=== DataReaderMapper is now public ===
+
+<code>IDataReaderMapper</code>/<code>IMapperOptions</code> were already public interfaces in v2.0.5, but the only implementation, <code>DataReaderMapper</code>, was <code>internal sealed</code> — there was structurally no way to ever obtain an instance. In 3.0, <code>DataReaderMapper</code> itself is <code>public sealed</code> (its constructor stays <code>internal</code>; the <code>Instance</code> singleton is the only construction path). This is a genuinely new capability, not a bug fix to existing behavior: a general-purpose reader-to-POCO mapper for result shapes that don't correspond to any registered entity — the canonical case is a stored procedure whose output shape only exists as that procedure's result, with no table or view behind it.
+
+<source lang="csharp">
+public class OrderSummary
+{
+    public int OrderId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public decimal TotalDue { get; set; }
+}
+
+using var sc = context.CreateSqlContainer("get_order_summary");
+sc.AddParameterWithValue("customerId", DbType.Int32, 42);
+await using var reader = await sc.ExecuteReaderAsync(CommandType.StoredProcedure);
+
+var summaries = await DataReaderMapper.LoadAsync<OrderSummary>(reader);
+</source>
+
+<code>OrderSummary</code> needs no <code>[Table]</code>/<code>[Column]</code> attributes — properties are matched to reader columns by name, case-insensitively, via plain reflection. This does not replace gateway hydration: <code>TableGateway</code>/<code>PrimaryKeyTableGateway</code> never use <code>DataReaderMapper</code> internally, and it isn't schema-aware beyond the same <code>TypeCoercionHelper</code> rules every hydration path already uses. See <code>docs/data-reader-mapper.md</code> in the main repository for the full <code>MapperOptions</code> reference (<code>Strict</code>, <code>ColumnsOnly</code>, <code>NamePolicy</code>, <code>EnumMode</code>).
+
+=== Tenant leases and async tenant resolution ===
+
+<code>ITenantContextRegistry</code> gained:
+
+<source lang="csharp">
+ITenantContextLease AcquireLease(string tenant);
+Task<ITenantContextLease> AcquireLeaseAsync(string tenant, CancellationToken cancellationToken = default);
+Task<IDatabaseContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default);
+</source>
+
+<code>ITenantContextLease</code> (new interface, <code>IAsyncDisposable</code>/<code>IDisposable</code>) exposes a <code>Context</code> property. <code>GetContextAsync</code> shares the same tenant-context cache as the existing synchronous <code>GetContext</code> — a tenant resolved through either method is created at most once and observed identically by both, preserving the existing dedup, <code>MaxTenantCount</code>-cap, and orphan-disposal guarantees for the async path. Existing <code>GetContext(tenant)</code> calls are unaffected.
+
+=== AuditCreationPolicy on both gateway interfaces ===
+
+<code>ITableGateway</code>/<code>IPrimaryKeyTableGateway</code> both gained a settable <code>AuditCreationPolicy</code> property, defaulting to <code>AuditCreationPolicy.PreserveExplicitValues</code>:
+
+{| class="wikitable"
+! Policy !! Behavior on CreateAsync
+|-
+| <code>PreserveExplicitValues</code> (default) || If the entity's <code>CreatedBy</code>/<code>CreatedOn</code> already holds a non-default value, that value is kept instead of being overwritten by the audit resolver. Intended for imports/migrations that need to carry an original creation timestamp/author.
+|-
+| <code>Authoritative</code> || Always overwrites <code>CreatedBy</code>/<code>CreatedOn</code> with resolver-supplied values, ignoring whatever the entity already holds.
+|}
+
+'''This is security-relevant, not just a new knob.''' The default's "preserve a non-default explicit value" behavior means an application that binds an incoming request DTO directly onto an entity with audit columns — without explicitly setting <code>AuditCreationPolicy = AuditCreationPolicy.Authoritative</code> — lets a caller supply their own <code>CreatedBy</code> value, which is then trusted and persisted as the actual creator. If your v2 code binds untrusted input onto audited entities, set <code>Authoritative</code> explicitly on any gateway that might receive one.
+
+=== IReadOnlyViolation marker interface ===
+
+A write rejected because of read-only state was already one of three distinct exception types in v2 (<code>ReadOnlyContextException : NotSupportedException</code>, <code>ReadOnlyAccessException : InvalidOperationException</code>, <code>ReadOnlyViolationException : DatabaseOperationException</code> — only the last is a <code>DatabaseException</code> subclass). In 3.0, all three implement a new public marker interface, <code>pengdows.crud.exceptions.IReadOnlyViolation</code>, so a caller who only cares "was this rejected because of read-only state, whichever layer caught it" can write one catch block:
+
+<source lang="csharp">
+catch (IReadOnlyViolation) { /* handle any of the three uniformly */ }
+</source>
+
+Retrying is never valid for any of the three — the underlying read-only state doesn't change between attempts. Existing v2 catch blocks for the individual exception types still work unchanged; this is purely an additive unification.
+
+=== New capability flags and configuration properties ===
+
+<code>ISqlDialect</code> gained several new read-only capability-flag properties, purely additive and meant for inspection via <code>context.Dialect</code> (see <code>docs/capability-discovery.md</code> in the main repository for the general "branch on capability, not database name" pattern): <code>EmitsAnsiMergeSyntax</code>, <code>ReadOnlyConnectionsCanBlockConcurrentWriters</code>, <code>RejectsExplicitIsolationLevelOnBeginTransaction</code>, <code>RequiresMergeStatementTerminator</code>, <code>RequiresOutputParameterForReturning</code>, <code>RequiresSerializedConnectionOpen</code>, <code>SupportsOverridingSystemValue</code>, <code>SupportsPureKeyUpsert</code>, and <code>WrapsInsertStatementForReturning</code>. <code>IDataSourceInformation</code> also gained <code>ParsedVersion</code>.
+
+<code>IDatabaseContextConfiguration</code> gained four new properties, all optional with sensible defaults: <code>EnforceUniqueConnectionString</code> (upgrades duplicate live-context detection from a warning to a construction-time exception), <code>MaxQueuedReads</code>/<code>MaxQueuedWrites</code> (independently bound admission queues; <code>0</code> disables queueing, <code>null</code> uses the governor default), and <code>SessionInitializationFailureMode</code> (fail-open vs. fail-closed behavior when session-level connection setup fails).
+
+If you implement <code>ISqlDialect</code> yourself (uncommon — normal consumers only implement <code>IDatabaseContextConfiguration</code>, not the dialect interface), note that <code>ISqlDialect.BuildBatchUpdateSql</code> also gained two additional parameters (a <code>string</code> and a <code>bool</code>), and <code>RenderInsertReturningPrefix</code> was added as a new member.
+
+=== IDatabaseContextFactory.CreateAsync ===
+
+<code>IDatabaseContextFactory</code> gained a genuine non-blocking async creation path:
+
+<source lang="csharp">
+Task<IDatabaseContext> CreateAsync(
+    IDatabaseContextConfiguration configuration,
+    DbProviderFactory providerFactory,
+    ILoggerFactory loggerFactory,
+    CancellationToken cancellationToken = default);
+</source>
+
+The shipped <code>DefaultDatabaseContextFactory</code> overrides this correctly; the interface's own default implementation is fake-async (blocks and ignores the cancellation token) and exists only so a custom <code>IDatabaseContextFactory</code> implementer isn't forced to implement it immediately — but should override it for genuine non-blocking behavior. Ordinary synchronous <code>DatabaseContext</code> construction is unaffected and unchanged.
