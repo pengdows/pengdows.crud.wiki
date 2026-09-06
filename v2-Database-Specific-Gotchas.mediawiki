@@ -19,6 +19,11 @@
 * No unique or check constraint enforcement, and no savepoints.
 * MERGE requires 1.4+, and its MERGE UPDATE SET clause must '''not''' be target-alias-qualified — the opposite convention from most other MERGE-capable dialects.
 
+== Fujitsu Enterprise Postgres ==
+* Not a gotcha in pengdows.crud's own dialect behavior — Fujitsu Enterprise Postgres reports itself as plain PostgreSQL and is handled by the ordinary PostgreSQL dialect with no special-casing. The gotchas here are entirely about getting a container/instance running in the first place, found by running the image directly and reading its own startup log (not documented anywhere obvious):
+** It listens on port '''27500''' by default, not 5432.
+** Configuring it via <code>PG_USER=postgres</code>/<code>PG_PASSWORD</code>/<code>PG_DATABASE</code> (the pattern that works fine against vanilla <code>postgres</code> images) crashes the container outright with <code>role "postgres" already exists</code> — its entrypoint has no "skip if this is the default superuser" special-case the way the vanilla postgres image's own entrypoint does, and unconditionally tries to <code>CREATE ROLE</code> for whatever <code>PG_USER</code> names. Use <code>PG_ADMIN_PASSWORD</code> instead, which just sets the password on the superuser role <code>initdb</code> already created.
+
 == Snowflake ==
 * Snowflake parses your constraint DDL but enforces '''none''' of it at runtime — no unique, foreign-key, or check constraint enforcement. Don't rely on the database to catch a violation your application logic misses.
 * No <code>INSERT ... RETURNING</code>, no savepoints. Upsert always goes through MERGE.

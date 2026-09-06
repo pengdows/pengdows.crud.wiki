@@ -15,6 +15,7 @@ The following databases are directly tested and optimized in 2.0:
 * '''Optimizations:''' First-class support for <code>NpgsqlDataSource</code>, native <code>JSONB</code>, arrays, and <code>INSERT ... ON CONFLICT</code>.
 * '''Isolation:''' Portable <code>SafeNonBlockingReads</code> maps to native snapshot behaviors.
 * '''CockroachDB:''' Explicitly optimized for serializable isolation and retry-safe logic.
+* '''Verified-compatible forks:''' Citus, TimescaleDB, and Fujitsu Enterprise Postgres all report themselves via the standard product-detection mechanism as plain PostgreSQL — no separate dialect or <code>SupportedDatabase</code> value needed. All three were verified live against real containers (full test-provider suite, 100% pass, same check count as vanilla PostgreSQL). See [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]] for the connection-setup quirks Fujitsu Enterprise Postgres specifically requires. EDB Postgres Extended is very likely also fine (same wire protocol/version-string shape) but has no public Docker image to verify against — EDB moved it behind a private, subscription-gated registry.
 
 === Oracle ===
 * '''Optimizations:''' Native <code>MERGE</code> support, automatic <code>NUMBER</code> type coercion, and standard <code>BEGIN...END</code> wrapping for stored procedures.
@@ -23,6 +24,7 @@ The following databases are directly tested and optimized in 2.0:
 === MySQL / MariaDB / TiDB ===
 * '''Optimizations:''' Automatic ANSI mode enforcement, native <code>JSON</code> support, and <code>INSERT ... ON DUPLICATE KEY UPDATE</code> for upserts.
 * '''TiDB:''' Specific dialect refinements for distributed MySQL-compatible workloads.
+* '''Verified-compatible fork:''' Percona Server for MySQL reports itself via the standard product-detection mechanism as plain MySQL — no separate dialect or <code>SupportedDatabase</code> value needed. Verified live against a real container (full test-provider suite, 100% pass, same check count as vanilla MySQL).
 
 === SQLite / DuckDB ===
 * '''Optimizations:''' 2.0 introduces the '''Pool Governor''' for safe concurrent writes in file-based SQLite and DuckDB.
