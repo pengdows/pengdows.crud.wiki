@@ -61,13 +61,14 @@ dotnet add package pengdows.crud.analyzers
 var connectionString = configuration.GetConnectionString("DefaultConnection");
 var context = new DatabaseContext(new DatabaseContextConfiguration {
     ConnectionString = connectionString,
+    ProviderName = "Npgsql",
     DbMode = DbMode.Best
-});
+}, NpgsqlFactory.Instance);
 </source>
 
 === Audit Trail Security ===
 * All audit fields (CreatedBy, LastUpdatedBy) are populated server-side, from your <code>IAuditValueResolver</code> — the resolver itself is never client-controlled.
-* '''Correction to a common assumption: audit fields are NOT automatically tamper-proof against client-supplied entity data.''' In v2.0.5, if the entity passed to <code>CreateAsync</code> already has a non-default <code>CreatedBy</code>/<code>CreatedOn</code> value — for example because a controller action bound a request DTO directly onto the entity — that value is '''always kept as-is''', not overwritten by the resolver. This is hardcoded in v2.0.5, not a policy you can flip: there is no <code>AuditCreationPolicy</code> type in this version (it was added afterward — see [[v3-Migration-from-v2|the v3 migration page]] if you're on that branch). If entities in your create path can originate from untrusted/client-bound input, explicitly reset <code>CreatedBy</code>/<code>CreatedOn</code> to their default values on the entity before calling <code>CreateAsync</code>. See [[v2-Audit-Handling#v2.0.5.27s_fixed_behavior:_the_entity.27s_own_value_always_wins_over_the_resolver|Audit Handling]] for the full explanation.
+* '''Correction to a common assumption: audit fields are NOT automatically tamper-proof against client-supplied entity data.''' By default (<code>AuditCreationPolicy.PreserveExplicitValues</code>), if the entity passed to <code>CreateAsync</code> already has a non-default <code>CreatedBy</code>/<code>CreatedOn</code> value — for example because a controller action bound a request DTO directly onto the entity — that value is '''kept as-is''', not overwritten by the resolver. If entities in your create path can originate from untrusted/client-bound input, set <code>gateway.AuditCreationPolicy = AuditCreationPolicy.Authoritative</code> (new in 2.0.6, an <code>init</code> property on the gateways) to force the resolver's value to always win. See [[v2-Audit-Handling#AuditCreationPolicy:_whether_an_explicit_CreatedBy.2FCreatedOn_wins|Audit Handling]] for the full explanation.
 * Timestamps are always UTC server time, not client time.
 * Audit resolver implementation should validate user identity.
 

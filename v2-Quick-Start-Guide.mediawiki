@@ -30,10 +30,10 @@ public class Product
     public Guid Id { get; set; } = Uuid7Optimized.NewUuid7();
 
     [PrimaryKey] // Marks this as the Business/Natural Key
-    [Column("sku", DbType.String, 50)]
+    [Column("sku", DbType.String)]
     public string Sku { get; set; } = string.Empty;
 
-    [Column("name", DbType.String, 255)]
+    [Column("name", DbType.String)]
     public string Name { get; set; } = string.Empty;
 
     [Column("price", DbType.Decimal)]
@@ -71,9 +71,8 @@ builder.Services.AddSingleton<IDatabaseContext>(sp => {
         ProviderName = SupportedDatabase.PostgreSql.ToString(),
         DbMode = DbMode.Best // Auto-selects the best mode for your DB
     };
-    var factory = sp.GetRequiredService<IDatabaseContextFactory>();
     var providerFactory = sp.GetRequiredKeyedService<DbProviderFactory>(config.ProviderName);
-    return factory.Create(config, providerFactory);
+    return new DatabaseContext(config, providerFactory, sp.GetService<ILoggerFactory>());
 });
 
 // 3. Register the Gateway
@@ -127,7 +126,8 @@ Use the portable <code>IsolationProfile</code> system to ensure consistent behav
 <source lang="csharp">
 public async ValueTask ProcessOrder(IDatabaseContext context, Product product)
 {
-    // Start a transaction with non-blocking read intent
+    // Start a transaction with non-blocking read intent (throws TransactionModeNotSupportedException
+    // on a database that cannot provide it, e.g. SQL Server without snapshot isolation enabled)
     await using var tx = await context.BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads);
     
     try {

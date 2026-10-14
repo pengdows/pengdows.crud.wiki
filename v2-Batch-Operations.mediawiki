@@ -8,10 +8,10 @@
 * '''Null Inlining:''' NULL values are inlined in the SQL rather than parameterized, saving parameter slots for other values.
 * '''Audit Support:''' <code>IAuditValueResolver</code> is called once per batch, and the same values are applied to all entities in that batch.
 * '''Optimistic Concurrency:''' <code>[Version]</code> columns are supported and incremented correctly in batch updates.
-* '''Dialect-Specific Optimization:'''
-    * <code>UPDATE FROM VALUES</code> (PostgreSQL, Snowflake)
-    * <code>MERGE</code> (SQL Server, Oracle)
-    * <code>ON DUPLICATE KEY</code> (MySQL, MariaDB)
+* '''Dialect-Specific Optimization:''' each dialect picks the statement shape it supports; where it has no multi-row form the gateway emits one container per entity instead.
+    * '''Batch create:''' multi-row <code>INSERT ... VALUES</code>; Oracle uses array binding. SAP HANA, Informix, Access, Firebird, InterBase and Sybase ASE have no multi-row INSERT and get one INSERT per entity.
+    * '''Batch update:''' <code>UPDATE ... FROM (VALUES ...)</code> on the PostgreSQL family (PostgreSQL, Aurora PostgreSQL, CockroachDB, YugabyteDB) and Snowflake; <code>MERGE</code> on SQL Server and Oracle. Every other database (MySQL family, SQLite, DuckDB, Db2, Sybase ASE, Spanner, ...) gets one UPDATE per entity. An entity with a <code>[Version]</code> column is always updated per entity, so each row checks and increments its own version.
+    * '''Batch upsert:''' multi-row <code>INSERT ... ON CONFLICT</code> where the dialect supports it (PostgreSQL family, SQLite, DuckDB); multi-row <code>ON DUPLICATE KEY UPDATE</code> on the MySQL family; otherwise one upsert statement per entity (<code>MERGE</code> on SQL Server, Oracle and the other MERGE databases, <code>UPDATE OR INSERT</code> on Firebird).
 
 == Convenience Methods ==
 

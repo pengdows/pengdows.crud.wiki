@@ -138,7 +138,7 @@ All three methods also have overloads accepting <code>ExecutionType</code> and <
 |-
 | <code>TypeMapRegistry</code> || (internal) || Auto-registration still works; explicit pre-registration is never required
 |-
-| <code>PrepareStatements</code> (bool) || <code>PrepareMode</code> (<code>CommandPrepareMode</code> enum) || Enum allows finer control: <code>Auto</code>, <code>Always</code>, <code>Never</code>
+| <code>PrepareStatements</code> (bool) || <code>PrepareMode</code> (<code>CommandPrepareMode</code> enum) || Enum allows finer control (see <code>CommandPrepareMode</code>); set it on <code>DatabaseContextConfiguration.PrepareMode</code>
 |-
 | <code>ForceManualPrepare</code> (bool) || absorbed into <code>PrepareMode</code> || Set <code>PrepareMode = CommandPrepareMode.Always</code>
 |-
@@ -215,7 +215,7 @@ catch
 
 === SupportedDatabase enum: new values ===
 
-Five new values were added. Existing values are unchanged; any existing <code>switch</code> statements will still compile but should add cases for the new products if database-specific behavior matters:
+Fourteen values were added in total: five at 2.0.0 (the ones below) and nine more in 2.0.6, bringing <code>SupportedDatabase</code> to 23 product values. Existing values are unchanged; any existing <code>switch</code> statements will still compile but should add cases for the new products if database-specific behavior matters:
 
 {| class="wikitable"
 ! New value !! Notes
@@ -229,6 +229,24 @@ Five new values were added. Existing values are unchanged; any existing <code>sw
 | <code>AuroraMySql</code> || AWS Aurora with MySQL compatibility; detected at runtime, delegates to MySQL dialect
 |-
 | <code>AuroraPostgreSql</code> || AWS Aurora with PostgreSQL compatibility; detected at runtime, delegates to PostgreSQL dialect
+|-
+| <code>Db2</code> || (2.0.6) IBM Db2 for LUW only
+|-
+| <code>FlatFile</code> || (2.0.6) pengdows.flatfile provider over delimited/fixed-width/NDJSON files
+|-
+| <code>SingleStore</code> || (2.0.6) Detected at runtime, delegates to the MySQL dialect
+|-
+| <code>SybaseASE</code> || (2.0.6) SAP/Sybase Adaptive Server Enterprise
+|-
+| <code>Spanner</code> || (2.0.6) Google Cloud Spanner through its PostgreSQL interface
+|-
+| <code>Informix</code> || (2.0.6) IBM Informix Dynamic Server
+|-
+| <code>SapHana</code> || (2.0.6) SAP HANA
+|-
+| <code>InterBase</code> || (2.0.6) Embarcadero InterBase
+|-
+| <code>Access</code> || (2.0.6) Microsoft Access (Windows only)
 |}
 
 == Additive Changes (No Migration Required) ==
@@ -264,7 +282,7 @@ These are new additions in v2 that do not require any changes to existing code:
 |-
 | <code>SnapshotIsolationEnabled</code> || <code>bool</code> || Whether SQL Server snapshot isolation is enabled (SQL Server only)
 |-
-| <code>Metrics</code> || <code>DatabaseMetrics</code> || Snapshot of 36 connection/command/transaction metrics
+| <code>Metrics</code> || <code>DatabaseMetrics</code> || Snapshot of connection, command, transaction, pool and error metrics
 |-
 | <code>MetricsUpdated</code> || <code>event EventHandler&lt;DatabaseMetrics&gt;</code> || Fired after each metrics observation
 |-

@@ -1,16 +1,65 @@
 = Database-Specific Gotchas =
 
-[[v2-Supported-Databases|Supported Databases]] covers what each engine does well. This page covers the opposite: real, source-verified behavioral quirks that don't match SQL-standard assumptions, for the six databases that have never had a dedicated behavior page before, plus what's new since the [[v1-Home|v1]] per-database pages for the four that do.
+[[v2-Supported-Databases|Supported Databases]] covers what each engine does well. This page covers the opposite: real, source-verified behavioral quirks that don't match SQL-standard assumptions, for the databases that have never had a dedicated behavior page before (including the nine added in 2.0.6), plus what's new since the [[v1-Home|v1]] per-database pages for the four that do.
 
 == CockroachDB ==
 * Only <code>Serializable</code> isolation is ever offered — there is no <code>ReadCommitted</code> fallback at all. Design accordingly; you cannot request a weaker isolation level and get one.
-* No stored procedure support.
+* Stored procedures and SQL functions go through the PostgreSQL-family wrapping; the integration suite exercises them on CockroachDB 22.2+ the same way as on PostgreSQL and YugabyteDB.
+
+== Access (Windows only) ==
+* Identifiers are quoted with <code>[brackets]</code>: the ACE parser rejects ANSI double quotes. It is the only dialect that does this.
+* Parameters are positional <code>?</code> only, over OLE DB (<code>Provider=Microsoft.ACE.OLEDB.16.0</code>).
+* There is no upsert of any kind (no <code>MERGE</code>, <code>ON CONFLICT</code> or <code>ON DUPLICATE KEY</code>), so <code>UpsertAsync</code> throws <code>NotSupportedException</code>. There are no stored procedures either.
+* A second connection writing while another holds an open write transaction fails with "Could not update; currently locked", which is why <code>DbMode.Best</code> selects <code>SingleWriter</code>. An explicit <code>Standard</code> is honored, with a logged warning about that failure.
+* Isolation: only <code>ReadUncommitted</code> and <code>ReadCommitted</code>; <code>SafeNonBlockingReads</code> and <code>StrictConsistency</code> run as <code>ReadCommitted</code>.
 
 == Db2 ==
 * Three session-level "special registers" — <code>CURRENT ISOLATION</code>, <code>CURRENT TEMPORAL SYSTEM_TIME</code>, <code>CURRENT TEMPORAL BUSINESS_TIME</code> — are '''not''' transaction-scoped; their values survive a rollback and can leak from one pooled-connection borrower to the next. pengdows.crud resets all three on every checkout for you, but if you set any of them yourself outside the library's control, be aware they won't be cleared by a plain rollback.
 * Generated-key retrieval uses <code>SELECT ... FROM FINAL TABLE (INSERT ...)</code> — the whole INSERT is wrapped in a SELECT, unlike the trailing <code>RETURNING</code>/<code>OUTPUT</code> clause style used elsewhere.
 * GUID columns must be typed as strings — the IBM Db2 driver throws immediately on <code>DbType.Guid</code> before any conversion can happen.
 * A bare <code>SAVEPOINT name</code> fails; Db2 requires <code>ON ROLLBACK RETAIN CURSORS</code>. pengdows.crud generates this correctly for you — relevant only if you're comparing generated SQL against Db2 documentation elsewhere.
+
+== FlatFile (pengdows.flatfile) ==
+* One writer per database: the provider allows a single non-read-only connection, so <code>Best</code>, <code>Standard</code> and <code>PreventDatabaseUnload</code> all become <code>SingleWriter</code>. A second in-process writer waits for the connection timeout and then throws <code>TimeoutException</code>.
+* No <code>RETURNING</code>, identity columns or stored procedures: generated keys use a prefetch plan. Savepoints and <code>MERGE</code> upserts work.
+* Parameters are named <code>:name</code>.
+
+== Informix ==
+* Parameters are positional <code>?</code> only.
+* An unqualified quoted identifier named after a special register (<code>user</code>, <code>today</code>, <code>current</code>, <code>sitename</code>, <code>dbservername</code>, <code>current_user</code>) resolves to the register, not the column. The gateways table-qualify every column on Informix so generated SQL is safe; qualify such columns yourself in custom SQL.
+* The driver trims trailing spaces from every <code>VARCHAR</code>/<code>LVARCHAR</code> it reads and cannot be told not to.
+* Paging is <code>SKIP n FIRST m</code>; <code>OFFSET/FETCH</code> and <code>LIMIT</code> are rejected. Multi-row <code>INSERT ... VALUES</code> is rejected, so batch create issues one INSERT per entity.
+* <code>MERGE</code> has no conditional matched clause, so upserting an entity with a <code>[Version]</code> column is refused. Generated keys need the INSERT and a follow-up SELECT on one pinned connection.
+* Stored procedures use <code>EXECUTE PROCEDURE</code>.
+
+== InterBase ==
+* No <code>MERGE</code> (upsert unsupported), no identity columns, no <code>CREATE SEQUENCE</code>, no <code>RETURNING</code>: generated keys come from a <code>CREATE GENERATOR</code> and <code>GEN_ID</code> pair fetched before the INSERT.
+* Paging is <code>ROWS n</code> / <code>ROWS m TO n</code>; multi-row <code>INSERT ... VALUES</code> is rejected.
+* A <code>CHECK</code> constraint on a nullable column rejects a <code>NULL</code> outright, unlike standard SQL.
+* Opt-in integration suite (<code>INCLUDE_INTERBASE=true</code>).
+
+== SAP HANA ==
+* Parameters are positional <code>?</code> only; paging is <code>LIMIT/OFFSET</code> (the SQL:2008 <code>OFFSET ... FETCH</code> form is rejected); <code>DROP TABLE IF EXISTS</code> is rejected.
+* <code>MERGE</code> works, but its source is rendered as <code>SELECT ... FROM DUMMY</code> because the <code>VALUES</code> row-constructor source is rejected. Multi-row <code>INSERT ... VALUES</code> is rejected.
+* The read-only transaction flag is sticky at session level, so pengdows.crud issues <code>SET TRANSACTION READ WRITE</code> on every checkout.
+* The driver reports a generic error code and an empty SQLSTATE for most violations; classification uses the native error number.
+* GUIDs are stored as a client-generated hyphenated string. Opt-in integration suite (<code>INCLUDE_SAPHANA=true</code>).
+
+== Sybase ASE ==
+* T-SQL family but not SQL Server: <code>MERGE</code> works yet rejects a trailing semicolon, <code>;</code> is rejected as a batch separator, there is no multi-row <code>INSERT ... VALUES</code>, no <code>OUTPUT</code>/<code>RETURNING</code> (generated keys use <code>@@IDENTITY</code>), and no <code>OFFSET/FETCH</code> or <code>LIMIT</code>.
+* No CTEs or window functions; the dialect declares SQL-92 as its ceiling. Savepoints support create and rollback only (no release).
+* Guids belong in <code>BINARY(16)</code> columns; a <code>CHAR(36)</code> column does not round-trip.
+* The driver's <code>AseException</code> is not a <code>DbException</code>; pengdows.crud still translates it.
+
+== Spanner (PostgreSQL interface) ==
+* No <code>MERGE</code>, no savepoints, and no <code>OVERRIDING SYSTEM VALUE</code>; window functions are not available.
+* Every constraint violation except unique reports SQLSTATE <code>P0001</code>, so classification relies on message patterns.
+* The batch-update <code>UPDATE ... FROM (VALUES ...)</code> shape fails on Spanner, so batch update falls back to one UPDATE per entity.
+* Guids are stored as hyphenated strings.
+
+== SingleStore ==
+* Detected through a <code>@@memsql_version</code> probe, then runs the MySQL dialect. Stored procedures use SingleStore syntax (<code>CREATE PROCEDURE ... AS BEGIN ECHO SELECT ...; END</code>), not MySQL's.
+* No savepoints, prepared statements disabled, and a write inside a read-only transaction is not refused by the server.
 
 == DuckDB ==
 * A read-only connection can block a concurrent writer sharing the same file — DuckDB's own constraint, not a pengdows.crud choice.
@@ -34,15 +83,18 @@
 * No foreign-key or check-constraint enforcement (TiDB's MySQL-compatibility mode default).
 * If your application uses the <code>MySql.Data</code> driver (not MySqlConnector) against TiDB, prepared statements are disabled automatically — that driver has a text-protocol bug that corrupts string parameters specifically against TiDB.
 
+== Db2 pool size ==
+* The IBM driver fixes a pool's size the first time a connection string opens it. <code>PreventDatabaseUnload</code> needs at least two pooled connections, so <code>DbMode.Best</code> stays <code>Standard</code> when you configure a maximum pool size below 2, and requesting <code>PreventDatabaseUnload</code> with <code>Max Pool Size=1</code> fails in the driver.
+
 == YugabyteDB ==
 * YugabyteDB reports its version as "PostgreSQL 15.x-YB-...", which would normally be enough to enable MERGE (PostgreSQL 15+ supports it) — but YSQL doesn't actually implement SQL:2016 MERGE and throws <code>0A000</code> if invoked. pengdows.crud hardcodes MERGE support off for YugabyteDB regardless of the detected version and always upserts via <code>INSERT ... ON CONFLICT</code> instead.
 * Prepared statements are fully disabled, not just left to auto-manage — YSQL doesn't reliably preserve a prepared statement across a pooled connection's checkout/checkin cycle. If you see a "Connection is not open" error against Yugabyte that seems to come from nowhere, this is a likely cause upstream of pengdows.crud's own handling (which already works around it by disabling prepare).
 
 == What's new since the v1 pages (Firebird, MySQL/MariaDB, Oracle) ==
 
-* '''Firebird:''' <code>FirebirdDialect.GuidStorageMode</code> is a public, settable property (default <code>Binary</code>, or <code>String</code> for new schemas) controlling GUID wire format — not covered in [[v1-FirebirdChangesToDefaultBehavior|the v1 Firebird page]]. Firebird is also the only dialect that combines non-ANSI merge-like syntax with support for upserting a pure-key entity (only <code>[PrimaryKey]</code> columns, no updateable columns) — every other dialect rejects that shape.
+* '''Firebird:''' the dialect stores GUIDs as <code>Binary</code> by default; its <code>GuidStorageMode</code> setting (<code>Binary</code> or <code>String</code>) is internal to the dialect and not part of the public API surface — not covered in [[v1-FirebirdChangesToDefaultBehavior|the v1 Firebird page]]. Firebird is also the only dialect that combines non-ANSI merge-like syntax with support for upserting a pure-key entity (only <code>[PrimaryKey]</code> columns, no updateable columns) — every other dialect rejects that shape.
 * '''MySQL/MariaDB:''' which ADO.NET driver you use changes more than the connection string — MySqlConnector and <code>MySql.Data</code> use genuinely different generated-key retrieval strategies for the identical INSERT-then-fetch-ID operation, because MySqlConnector doesn't support multi-statement batching.
-* '''Oracle:''' generated keys come back via an OUT parameter, not a result set — Oracle is the only dialect among all 16 that needs this.
+* '''Oracle:''' generated keys come back via an OUT parameter, not a result set — Oracle is the only dialect that retrieves generated keys this way.
 
 == Related Pages ==
 * [[v2-Supported-Databases|Supported Databases]]

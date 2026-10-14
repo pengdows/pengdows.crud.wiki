@@ -27,8 +27,13 @@ The registry manages the lifecycle of tenant-specific <code>DatabaseContext</cod
 public interface ITenantContextRegistry
 {
     IDatabaseContext GetContext(string tenant);
+    Task<IDatabaseContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default);
+    ITenantContextLease AcquireLease(string tenant);
+    Task<ITenantContextLease> AcquireLeaseAsync(string tenant, CancellationToken cancellationToken = default);
     void Invalidate(string tenant); // Evict a specific tenant context
     void InvalidateAll();           // Clear the entire cache
+    event Action<IDatabaseContext>? ContextCreated;
+    event Action<IDatabaseContext>? ContextRemoved;
 }
 </source>
 
@@ -36,8 +41,9 @@ public interface ITenantContextRegistry
 
 2.0 introduces several enhancements to the registry:
 * '''Invalidation:''' You can now call <code>Invalidate(tenantId)</code> to evict a cached context. This is useful when a tenant's connection string or configuration changes at runtime.
-* '''Tenant Capping:''' The <code>TenantContextRegistry</code> can be configured with a <code>maxTenantCount</code> to prevent "connection pool explosion" in environments with thousands of tenants.
-* '''Thread-Safe Lazy Construction:''' Contexts are created using <code>Lazy<T></code> with <code>ExecutionAndPublication</code> safety, ensuring that a single tenant context is never initialized twice simultaneously.
+* '''Tenant Capping:''' The <code>TenantContextRegistry</code> can be configured with a <code>maxTenantCount</code> (or <code>MultiTenant:MaxTenantCount</code> with <code>AddMultiTenancy</code>) to prevent "connection pool explosion" in environments with thousands of tenants. Once the cap is reached, requests for a new tenant throw <code>InvalidOperationException</code> until entries are invalidated.
+* '''Thread-Safe Lazy Construction:''' Contexts are created lazily with <code>ExecutionAndPublication</code> safety, ensuring that a single tenant context is never initialized twice simultaneously. <code>GetContextAsync</code> and <code>AcquireLeaseAsync</code> construct the context asynchronously.
+* '''Leases:''' <code>AcquireLease</code>/<code>AcquireLeaseAsync</code> return an <code>ITenantContextLease</code> (exposing <code>Context</code>, disposable) that keeps the context alive across a concurrent <code>Invalidate</code>: an invalidated context is disposed only when its last lease is released. <code>GetContext</code> is the simpler bare-reference option for "resolve, then use immediately".
 * '''Lifecycle events:''' <code>TenantContextRegistry</code> exposes <code>ContextCreated</code> and <code>ContextRemoved</code> events (both <code>Action<IDatabaseContext></code>), fired when a tenant's context is created or disposed/invalidated — useful for logging or updating an external cache of active tenants.
 
 <source lang="csharp">
@@ -60,6 +66,7 @@ builder.Services.AddKeyedSingleton<DbProviderFactory>(SupportedDatabase.SqlServe
 
 // 2. Register your resolver and the registry
 builder.Services.AddSingleton<ITenantConnectionResolver, MyCustomTenantResolver>();
+builder.Services.AddSingleton<IDatabaseContextFactory, MyDatabaseContextFactory>(); // TenantContextRegistry needs one (plus ILoggerFactory)
 builder.Services.AddSingleton<ITenantContextRegistry, TenantContextRegistry>();
 </source>
 
@@ -82,7 +89,7 @@ If your tenant list can be expressed as configuration, <code>TenantServiceCollec
 builder.Services.AddMultiTenancy(builder.Configuration);
 </source>
 
-<code>ApplicationName</code> is composed with each tenant's name (<code>"{ApplicationName}:{TenantName}"</code>) for connection attribution. You still need a keyed <code>DbProviderFactory</code> registered for each provider your tenants use — either the hardcoded <code>AddKeyedSingleton</code> calls from Option A, or, for a genuinely fully configuration-driven setup with no per-provider code at all, <code>AddDbProviderLoading</code>:
+<code>AddMultiTenancy</code> also registers the default <code>IDatabaseContextFactory</code> (an internal type) and passes <code>MultiTenant:MaxTenantCount</code> through to the registry. <code>ApplicationName</code> is composed with each tenant's name (<code>"{ApplicationName}:{TenantName}"</code>) for connection attribution. You still need a keyed <code>DbProviderFactory</code> registered for each provider your tenants use — either the hardcoded <code>AddKeyedSingleton</code> calls from Option A, or, for a genuinely fully configuration-driven setup with no per-provider code at all, <code>AddDbProviderLoading</code>:
 
 <source lang="csharp">
 // appsettings.json
@@ -128,7 +135,7 @@ public class OrderService
 
 <source lang="csharp">
 // In a hosted service or top-level application teardown:
-await using var registry = new TenantContextRegistry(resolver);
+await using var registry = new TenantContextRegistry(serviceProvider, resolver, contextFactory, loggerFactory);
 
 // ... run application work ...
 

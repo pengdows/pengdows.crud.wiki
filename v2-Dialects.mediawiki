@@ -5,8 +5,8 @@ In pengdows.crud 2.0, the '''Dialect System''' has been completely reimagined to
 == Why Dialects Matter ==
 
 Database vendors disagree on almost everything:
-* '''Parameters:''' Some use <code>@name</code> (SQL Server), others use <code>:name</code> (Oracle), <code>$1</code> (Postgres), or <code>?</code> (ODBC/OLEDB).
-* '''Quoting:''' Should it be <code>[Name]</code>, <code>"Name"</code>, or <code>`Name`</code>?
+* '''Parameters:''' Some use <code>@name</code> (SQL Server, PostgreSQL through Npgsql, MySQL), others use <code>:name</code> (Oracle, Snowflake, FlatFile), <code>$name</code> (DuckDB), or positional <code>?</code> (Informix, SAP HANA, Access).
+* '''Quoting:''' Should it be <code>[Name]</code>, <code>"Name"</code>, or <code>`Name`</code>? (pengdows.crud quotes with ANSI double quotes everywhere except Access, which takes <code>[Name]</code>; SQL Server and MySQL/MariaDB sessions are configured to accept double quotes.)
 * '''Upserts:''' Do you use <code>MERGE</code>, <code>INSERT ... ON CONFLICT</code>, or <code>REPLACE INTO</code>?
 * '''Features:''' Does the database support JSON, Sequences, or Window Functions?
 
@@ -16,17 +16,18 @@ The Dialect System handles these differences automatically, allowing you to writ
 
 === 1. Portable Upsert (MERGE vs. ON CONFLICT) ===
 This is one of the most powerful features of the 2.0 dialect system. A single call to <code>gateway.UpsertAsync(entity)</code> is translated into the most efficient native command for the target database:
-* '''SQL Server / Oracle:''' Generates a native <code>MERGE</code> statement.
-* '''PostgreSQL / SQLite:''' Generates <code>INSERT ... ON CONFLICT DO UPDATE</code>.
-* '''MySQL / MariaDB:''' Generates <code>INSERT ... ON DUPLICATE KEY UPDATE</code>.
+* '''SQL Server / Oracle / Db2 / Informix / SAP HANA / Sybase ASE / FlatFile / Snowflake / PostgreSQL 15+ / DuckDB 1.4+ / Firebird:''' Generates a native <code>MERGE</code> statement (Firebird uses its own merge-like syntax).
+* '''SQLite / older PostgreSQL / CockroachDB / YugabyteDB / Spanner / DuckDB before 1.4:''' Generates <code>INSERT ... ON CONFLICT DO UPDATE</code>.
+* '''MySQL / MariaDB / TiDB / SingleStore:''' Generates <code>INSERT ... ON DUPLICATE KEY UPDATE</code>.
+* '''Access / InterBase:''' No server-side upsert exists; <code>UpsertAsync</code> throws <code>NotSupportedException</code>.
 
 === 2. Intelligent Identifier Quoting ===
 Dialects use <code>WrapObjectName()</code> to ensure all table and column names are correctly quoted for the target engine. It even handles composite identifiers like <code>dbo.Users</code> by quoting each part individually: <code>[dbo].[Users]</code>.
 
 === 3. Parameter Management ===
 The framework manages the "parameter tax" for you:
-* '''Automatic Naming:''' Parameters are automatically named (e.g., <code>@p1</code>, <code>@p2</code>) to avoid collisions.
-* '''Dialect-Specific Markers:''' Correct markers (<code>@</code>, <code>:</code>, <code>?</code>) are applied based on the detected provider.
+* '''Automatic Naming:''' Gateway-generated parameters get unique names (for example <code>i0</code>, <code>s0</code>, <code>k0</code>; see the parameter naming convention) to avoid collisions.
+* '''Dialect-Specific Markers:''' Correct markers (<code>@</code>, <code>:</code>, <code>$</code>, <code>?</code>) are applied based on the detected provider.
 * '''Type Normalization:''' Dialects handle provider quirks, such as converting <code>bool</code> to <code>NUMBER(1)</code> for Oracle or ensuring <code>Guid</code> is stored in the optimal format (<code>BINARY(16)</code> vs <code>UNIQUEIDENTIFIER</code>).
 
 === 4. Feature Detection & SQL Standards ===
@@ -36,24 +37,33 @@ Each dialect is aware of the SQL Standard level supported by the database (SQL-9
 
 == Supported Database Dialects ==
 
-pengdows.crud 2.0 includes native dialects for:
+pengdows.crud 2.0 has one dialect class for each of these; every one of the 23 <code>SupportedDatabase</code> values maps to a dialect:
 
-* '''SQL Server''' (including Azure SQL and LocalDB)
-* '''PostgreSQL''' (including CockroachDB and YugabyteDB)
+* '''SQL Server''' (including Azure SQL and LocalDB): <code>SqlServerDialect</code>
+* '''PostgreSQL''': <code>PostgreSqlDialect</code>, also used for <code>AuroraPostgreSql</code>; separate dialects for '''CockroachDB''', '''YugabyteDB''' and '''Spanner''' (PostgreSQL interface)
 * '''Oracle'''
-* '''MySQL / MariaDB / TiDB'''
+* '''MySQL''': <code>MySqlDialect</code>, also used for <code>AuroraMySql</code> and <code>SingleStore</code>; separate dialects for '''MariaDB''' and '''TiDB'''
 * '''SQLite'''
 * '''Firebird'''
 * '''DuckDB'''
 * '''Snowflake'''
+* '''Db2''' (LUW)
+* '''Informix'''
+* '''SAP HANA'''
+* '''InterBase'''
+* '''Sybase ASE'''
+* '''Access''' (Windows)
+* '''FlatFile''' (pengdows.flatfile)
+
+Percona Server, Citus, TimescaleDB and Fujitsu Enterprise Postgres have no dialect of their own: they are detected as MySQL or PostgreSQL. A server that cannot be identified falls back to the SQL-92 dialect. See [[v2-Supported-Databases|Supported Databases]] for the full table.
 
 == Session Integrity and Performance ==
 
 === Session Settings Preamble ===
-Dialects can enforce session-level settings automatically when a connection is opened. This is used to set timeouts, date formats, or isolation behaviors (like enabling <code>SNAPSHOT</code> isolation hints in SQL Server) to ensure a consistent environment regardless of connection pooling pollution.
+Dialects can enforce session-level settings automatically when a connection is opened. This is used to set options such as the SQL Server <code>ANSI_NULLS</code>/<code>QUOTED_IDENTIFIER</code> family, the MySQL <code>sql_mode</code> and read-only flags, or Db2 special-register resets, to ensure a consistent environment regardless of connection pooling pollution.
 
 === Prepared Statement Handling ===
-The system selectively enables or disables prepared statements based on what is most performant for the target database (e.g., enabled for PostgreSQL, typically disabled for SQL Server due to plan cache bloat).
+The system selectively enables or disables prepared statements based on what is most performant for the target database (e.g., enabled for PostgreSQL, MariaDB and Snowflake; disabled for SQL Server, Oracle, SQLite, DuckDB, Firebird, YugabyteDB and Sybase ASE; enabled for MySQL and TiDB only with the MySqlConnector driver).
 
 == Best Practices ==
 

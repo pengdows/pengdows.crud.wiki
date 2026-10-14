@@ -30,8 +30,13 @@ System.Exception
   │    ├─ DatabaseOperationException
   │    │    ├─ ConcurrencyConflictException     ← optimistic lock ([Version] column) collision
   │    │    ├─ CommandTimeoutException           ← IsTransient = true by default
-  │    │    ├─ ConnectionException               ← connection-level failures during a command
-  │    │    ├─ TransactionException              ← transaction commit/rollback failures
+  │    │    ├─ ConnectionException               ← connection-level failures
+  │    │    │    ├─ ConnectionFailedException    ← DatabaseContext construction could not connect; carries Phase and Role
+  │    │    │    ├─ FileLockContentionException  ← embedded-file lock contention; IsTransient = false
+  │    │    │    └─ TooManyConnectionsException  ← server reached but at its connection limit; IsTransient = true
+  │    │    ├─ ReadOnlyViolationException        ← write refused by a read-only connection, transaction or database
+  │    │    ├─ AmbiguousResultException          ← commit outcome unknown (e.g. CockroachDB 40003); IsTransient = false
+  │    │    ├─ TransactionException              ← transaction begin/commit/rollback failures
   │    │    ├─ TransientWriteConflictException   ← IsTransient = true by default
   │    │    │    ├─ DeadlockException            ← sealed
   │    │    │    └─ SerializationConflictException ← sealed (serializable-isolation rollback)
@@ -48,18 +53,19 @@ System.Exception
   │    └─ PoolSaturatedException   ← sealed; internal connection pool exhausted
   │
   ├─ System.InvalidOperationException
-  │    └─ PoolForbiddenException   ← sealed; write pool accessed on a read-only context
+  │    ├─ PoolForbiddenException   ← sealed; write pool accessed on a read-only context
+  │    └─ ReadOnlyAccessException  ← sealed; read-only access violation
   │
   ├─ System.NotSupportedException
-  │    └─ TransactionModeNotSupportedException  ← savepoints or read-only tx on unsupported dialect
+  │    ├─ TransactionModeNotSupportedException  ← an IsolationProfile's guarantee cannot be met on this database
+  │    └─ ReadOnlyContextException  ← sealed; write attempted on a read-only context
   │
   └─ System.Exception (direct)
-       ├─ ConnectionFailedException  ← startup connection failure; carries Phase and Role properties
        ├─ TooManyParametersException ← batch exceeds dialect's MaxParameterLimit
        ├─ TooManyColumns             ← entity has more mapped columns than the dialect can handle
        ├─ NoColumnsFoundException    ← entity has no mapped columns
        ├─ InvalidValueException      ← unexpected value type or state during SQL generation
-       └─ PrimaryKeyOnRowIdColumns   ← [PrimaryKey] and [Id] placed on the same property
+       └─ PrimaryKeyOnRowIdColumn    ← [PrimaryKey] and [Id] placed on the same property
 </pre>
 
 == Catching Exceptions ==
@@ -148,16 +154,16 @@ These are thrown by connection management infrastructure, not by query execution
 
 === Transaction mode ===
 
-<code>TransactionModeNotSupportedException</code> is thrown when requesting a feature the active dialect does not support — for example, savepoints on SQLite, or read-only transactions on MySQL:
+<code>TransactionModeNotSupportedException</code> (derived from <code>NotSupportedException</code>, not <code>DatabaseException</code>) is thrown by <code>BeginTransaction(IsolationProfile, ...)</code> when the database cannot meet the profile's guarantee, for example <code>StrictConsistency</code> on TiDB, Snowflake, SingleStore, Access or FlatFile. See [[v2-Transactions|Transactions]].
 
 <source lang="csharp">
 catch (TransactionModeNotSupportedException ex)
 {
-    // Check dialect capabilities before using advanced transaction features:
-    // context.Dialect.SupportsSavepoints
-    // context.Dialect.SupportsReadOnlyTransactions
+    // Fall back to a weaker profile deliberately, or fail the request
 }
 </source>
+
+Savepoint calls on a dialect without the matching <code>SavepointCapabilities</code> flag throw a plain <code>NotSupportedException</code>. <code>OperationCanceledException</code> is never wrapped.
 
 === Startup connection failure ===
 
@@ -173,16 +179,9 @@ catch (TransactionModeNotSupportedException ex)
 
 == Provider Translation ==
 
-The library ships translators for:
+The library ships translators for PostgreSQL (also CockroachDB, YugabyteDB, Spanner and the PostgreSQL forks), SQL Server, MySQL family (MySQL, MariaDB, TiDB, SingleStore, Aurora MySQL), Oracle, SQLite, DuckDB, Firebird, Snowflake, Db2, Informix, SAP HANA, InterBase, Sybase ASE, Access and FlatFile. A database without its own translator (including an unrecognized one) uses a fallback translator that maps by SQLSTATE.
 
-* PostgreSQL (SQLSTATE-based, full constraint classification)
-* SQL Server (error-number-based)
-* MySQL / MariaDB / Aurora MySQL (error-number-based)
-* SQLite (error-code-based)
-* Snowflake (SQLSTATE-based)
-* All others: fallback translator maps by SQLSTATE prefix
-
-Translators are registered automatically by dialect. If the active dialect has no translator, the raw <code>DbException</code> is wrapped in a <code>DatabaseOperationException</code> to preserve the original exception as <code>InnerException</code>.
+Translators are declared by each dialect and share the dialect's own classification (<code>ISqlDialect.AnalyzeException</code>), so the exception type you catch and the <code>DbExceptionInfo</code> from the dialect agree. The raw provider exception is always preserved as <code>InnerException</code>.
 
 == Diagnosing Errors ==
 

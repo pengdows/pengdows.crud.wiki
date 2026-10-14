@@ -11,46 +11,57 @@ The most powerful way to add custom functionality is to inherit from <code>Table
 <source lang="csharp">
 public interface IUserGateway : ITableGateway<User, Guid>
 {
-    ValueTask<User?> FindByEmailAsync(string email);
-    ValueTask<List<User>> FindRecentActiveUsersAsync(int days);
+    ValueTask<User?> FindByEmailAsync(string email, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default);
+    ValueTask<List<User>> FindRecentActiveUsersAsync(int days = 30, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default);
 }
 
 public class UserGateway : TableGateway<User, Guid>, IUserGateway
 {
-    public UserGateway(IDatabaseContext context, IAuditValueResolver resolver) 
+    public UserGateway(IDatabaseContext context, IAuditValueResolver resolver)
         : base(context, resolver) { }
 
-    public async ValueTask<User?> FindByEmailAsync(string email)
+    public async ValueTask<User?> FindByEmailAsync(string email, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default)
     {
+        // Resolve the context so the method works inside a transaction or a per-tenant context
+        // (analyzer rule PGC025 enforces this)
+        var ctx = context ?? Context;
+
         // Use Tier 1: Build a base SELECT query
-        var sc = BuildBaseRetrieve("u");
-        
-        // Add custom WHERE clause
+        await using var sc = BuildBaseRetrieve("u", ctx);
+
+        // Add custom WHERE clause; ColumnName maps the property to its [Column] name
         sc.Query.Append(" WHERE ");
-        sc.Query.Append(sc.WrapObjectName("u.email"));
+        sc.Query.Append(sc.WrapObjectName("u." + ColumnName(nameof(User.Email))));
         sc.Query.Append(" = ");
-        
-        // Use Tier 1: Add a parameterized value
+
+        // Add a parameterized value
         var p = sc.AddParameterWithValue("email", DbType.String, email.ToLowerInvariant());
         sc.Query.Append(sc.MakeParameterName(p));
-        
+
         // Use Tier 2: Load the result
-        return await LoadSingleAsync(sc);
+        return await LoadSingleAsync(sc, cancellationToken);
     }
 
-    public async ValueTask<List<User>> FindRecentActiveUsersAsync(int days = 30)
+    public async ValueTask<List<User>> FindRecentActiveUsersAsync(int days = 30, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default)
     {
+        var ctx = context ?? Context;
         var cutoff = DateTime.UtcNow.AddDays(-days);
-        var sc = BuildBaseRetrieve("u");
-        
+        await using var sc = BuildBaseRetrieve("u", ctx);
+
         sc.Query.Append(" WHERE ");
-        sc.Query.Append(sc.WrapObjectName("u.is_active"));
-        sc.Query.Append(" = 1 AND ");
-        sc.Query.Append(sc.WrapObjectName("u.created_at"));
+        sc.Query.Append(sc.WrapObjectName("u." + ColumnName(nameof(User.IsActive))));
+        sc.Query.Append(" = ");
+        sc.Query.Append(sc.MakeParameterName(sc.AddParameterWithValue("active", DbType.Boolean, true)));
+        sc.Query.Append(" AND ");
+        sc.Query.Append(sc.WrapObjectName("u." + ColumnName(nameof(User.CreatedAt))));
         sc.Query.Append(" >= ");
         sc.Query.Append(sc.MakeParameterName(sc.AddParameterWithValue("cutoff", DbType.DateTime, cutoff)));
-        
-        return await LoadListAsync(sc);
+
+        return await LoadListAsync(sc, cancellationToken);
     }
 }
 </source>
@@ -60,27 +71,33 @@ public class UserGateway : TableGateway<User, Guid>, IUserGateway
 When you need to join multiple tables, you can use the <code>Context</code> directly to create a custom <code>ISqlContainer</code>.
 
 <source lang="csharp">
-public async ValueTask<List<OrderSummary>> GetUserOrderSummaries(Guid userId)
+public async ValueTask<List<OrderSummary>> GetUserOrderSummaries(Guid userId, IDatabaseContext? context = null,
+    CancellationToken cancellationToken = default)
 {
-    var sc = Context.CreateSqlContainer();
-    
-    // Use WrapObjectName for portability across SQL Server/Postgres/Oracle
+    var ctx = context ?? Context;
+    await using var sc = ctx.CreateSqlContainer();
+
+    // Use WrapObjectName so quoting is correct for every database
     sc.Query.Append($@"
-        SELECT 
-            {sc.WrapObjectName("o.id")},
-            {sc.WrapObjectName("o.order_date")},
-            SUM({sc.WrapObjectName("li.price")}) as total
+        SELECT
+            {sc.WrapObjectName("o.id")} AS order_id,
+            {sc.WrapObjectName("o.order_date")} AS order_date,
+            SUM({sc.WrapObjectName("li.price")}) AS total
         FROM {WrappedTableName} o
         JOIN {sc.WrapObjectName("order_items")} li ON {sc.WrapObjectName("o.id")} = {sc.WrapObjectName("li.order_id")}
         WHERE {sc.WrapObjectName("o.user_id")} = {sc.MakeParameterName(sc.AddParameterWithValue("uid", DbType.Guid, userId))}
         GROUP BY {sc.WrapObjectName("o.id")}, {sc.WrapObjectName("o.order_date")}
     ");
 
+    // The projection is not a TEntity, so read it yourself; the reader is a connection lease,
+    // so dispose it promptly
     var results = new List<OrderSummary>();
-    await foreach (var entity in LoadStreamAsync(sc))
+    await using var reader = await sc.ExecuteReaderAsync(CommandType.Text, cancellationToken);
+    while (await reader.ReadAsync(cancellationToken))
     {
-        // ... custom hydration / projection logic ...
+        results.Add(new OrderSummary(reader.GetGuid(0), reader.GetDateTime(1), reader.GetDecimal(2)));
     }
+
     return results;
 }
 </source>
@@ -92,13 +109,21 @@ Because 2.0 uses interfaces (<code>ITableGateway</code>), you can easily wrap yo
 <source lang="csharp">
 public class CachedUserGateway(IUserGateway inner, IMemoryCache cache) : IUserGateway
 {
-    public async ValueTask<User?> RetrieveOneAsync(Guid id)
+    public async ValueTask<User?> RetrieveOneAsync(Guid id, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default)
     {
-        return await cache.GetOrCreateAsync($"user:{id}", _ => inner.RetrieveOneAsync(id));
+        // Skip the cache when the call is inside a transaction or tenant context
+        if (context != null)
+        {
+            return await inner.RetrieveOneAsync(id, context, cancellationToken);
+        }
+
+        return await cache.GetOrCreateAsync($"user:{id}", _ => inner.RetrieveOneAsync(id, null, cancellationToken).AsTask());
     }
 
-    // Delegate other methods to inner...
-    public ValueTask<int> UpdateAsync(User entity) => inner.UpdateAsync(entity);
+    // Delegate every other IUserGateway / ITableGateway member to inner...
+    public ValueTask<int> UpdateAsync(User entity, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default) => inner.UpdateAsync(entity, context, cancellationToken);
     // ...
 }
 </source>
@@ -123,7 +148,7 @@ builder.Services.AddSingleton<IUserGateway>(sp => {
 
 * '''Inherit from <code>TableGateway</code>:''' This is the most efficient way to access the metadata and builder methods of the framework.
 * '''Use the 3 Tiers:''' Prefer building an <code>ISqlContainer</code> (Tier 1) and then loading it (Tier 2) to keep your logic clean and testable.
-* '''Portable SQL — always use <code>WrapObjectName()</code>:''' Different databases use different quoting conventions — SQL Server uses <code>[brackets]</code>, PostgreSQL and Oracle use <code>"double quotes"</code>, MySQL uses <code>`backticks`</code>. If you hard-code quotes (or skip them entirely), your custom query may break when switching providers or when a column name clashes with a reserved word. <code>sc.WrapObjectName("column_name")</code> delegates to the active dialect and produces the correct quoting automatically. Similarly, use <code>sc.MakeParameterName()</code> for parameter markers — SQL Server uses <code>@p1</code>, Oracle uses <code>:p1</code>, and positional providers use <code>$1</code>.
+* '''Portable SQL — always use <code>WrapObjectName()</code>:''' every dialect quotes identifiers with ANSI double quotes (<code>"name"</code>) except Access, which uses <code>[name]</code>; SQL Server and MySQL/MariaDB sessions are configured to accept double quotes. Hard-coding quotes (or skipping them) can break when a column name clashes with a reserved word or you switch providers. <code>sc.WrapObjectName("column_name")</code> delegates to the active dialect, and <code>ColumnName(nameof(Entity.Property))</code> gives the mapped column name. Likewise use <code>sc.MakeParameterName()</code> for parameter markers: <code>@name</code> on SQL Server, PostgreSQL, MySQL, SQLite, Firebird, Db2, Sybase ASE and InterBase; <code>:name</code> on Oracle, Snowflake and FlatFile; <code>$name</code> on DuckDB; and a positional <code>?</code> on Access, Informix and SAP HANA. To use one value twice in custom SQL, write <code>{P}name</code> at each use and add the parameter once, because a positional provider's <code>MakeParameterName()</code> yields a bare <code>?</code>.
 * '''Return <code>ValueTask</code>:''' Align with the framework's performance goals by using <code>ValueTask</code> for all async operations.
 * '''Stay Stateless:''' Ensure your extended gateway remains stateless so it can be safely used as a Singleton.
 

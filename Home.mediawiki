@@ -6,10 +6,10 @@ Please choose the documentation version for your project:
 
 == [[v2-Home|Version 2.0 (Latest)]] ==
 
-Version 2.0 is the current stable release, built for .NET 8. It introduces a modernized API, enhanced connection management, and a robust dialect system.
+Version 2.0 is the current stable release, built for .NET 8 and .NET 10. It introduces a modernized API, enhanced connection management, and a robust dialect system.
 
 * '''Core API:''' [[v2-TableGateway|TableGateway]] (replaces EntityHelper)
-* '''New Features:''' UUIDv7 support, enhanced <code>DbMode</code> (SingleWriter/SingleConnection), and a portable dialect system.
+* '''New Features:''' UUIDv7 support, enhanced <code>DbMode</code> (SingleWriter/SingleConnection/PreventDatabaseUnload), and a portable dialect system covering 23 databases.
 * '''Performance:''' <code>ISqlContainer</code> execution paths are optimized with <code>ValueTask</code> and reduced allocations.
 
 == [[v1-Home|Version 1.0 (Legacy)]] ==

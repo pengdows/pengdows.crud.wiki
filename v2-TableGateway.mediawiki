@@ -62,7 +62,7 @@ These methods combine building and executing in a single call for common operati
 
 '''Single-entity operations:'''
 
-* <code>ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Inserts the entity; returns true if successful.
+* <code>ValueTask<bool> CreateAsync(TEntity entity)</code> and <code>ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Inserts the entity; returns true if successful.
 * <code>ValueTask<int> UpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Updates the entity; returns the number of affected rows.
 * <code>ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default)</code>
 * <code>ValueTask<int> DeleteAsync(TRowID id, IDatabaseContext? context = null, CancellationToken ct = default)</code> — Deletes by <code>[Id]</code>; returns the number of affected rows.
@@ -89,6 +89,14 @@ These are convenience aliases — passing a collection to the single-entity meth
 * <code>ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code>
 * <code>ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default)</code>
 * <code>ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+
+=== Properties and Helpers ===
+
+* <code>string WrappedTableName</code> — the quoted, schema-qualified table name, for custom SQL.
+* <code>string ColumnName(string propertyName)</code> — the mapped column name for an entity property (use <code>nameof(...)</code>).
+* <code>EnumParseFailureMode EnumParseBehavior</code> — what happens when an enum value can't be parsed (constructor argument, default <code>Throw</code>).
+* <code>AuditCreationPolicy AuditCreationPolicy</code> — init-only; see [[v2-Audit-Handling|Audit Handling]].
+* <code>ISqlContainer BuildWhere(string wrappedColumnName, IEnumerable<TRowID> ids, ISqlContainer sqlContainer)</code> and <code>void BuildWhereByPrimaryKey(IReadOnlyCollection<TEntity>? listOfObjects, ISqlContainer sc, string alias = "")</code> — append a key predicate to a container you are building.
 
 === Count Helpers ===
 

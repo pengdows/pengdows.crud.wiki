@@ -19,23 +19,26 @@ The following types are supported out-of-the-box across all relevant dialects:
 === 1. JSON Support ===
 Use <code>JsonDocument</code> or any POCO marked with the <code>[Json]</code> attribute.
 * '''PostgreSQL:''' Uses native <code>JSONB</code> for efficient indexing and querying.
-* '''SQL Server:''' Uses <code>NVARCHAR(MAX)</code> with <code>ISJSON</code> constraints.
-* '''MySQL / MariaDB:''' Uses the native <code>JSON</code> type.
+* '''SQL Server:''' Uses <code>NVARCHAR(MAX)</code>.
+* '''MySQL / TiDB:''' Uses the native <code>JSON</code> type.
 
 === 2. Spatial Data ===
 Native support for <code>Geometry</code> and <code>Geography</code> types.
-* '''SQL Server:''' Maps to the official <code>Microsoft.SqlServer.Types</code> library.
-* '''PostgreSQL:''' Maps to <code>PostGIS</code> via WKB (Well-Known Binary) conversion.
+* '''SQL Server:''' <code>geometry</code>/<code>geography</code> via SRID-prefixed WKB and <code>STGeomFromWKB</code>; no <code>Microsoft.SqlServer.Types</code> needed.
+* '''PostgreSQL / CockroachDB / YugabyteDB:''' PostGIS-style EWKB.
+* '''MySQL / MariaDB / Aurora MySQL, SingleStore, Snowflake, SAP HANA, Oracle:''' each through its own wire format (internal-format WKB, WKT/text, EWKB, <code>SDO_GEOMETRY</code> as extended WKT).
+* Other databases have no spatial mapping.
 
 === 3. Arrays and Ranges ===
-* '''Arrays:''' <code>int[]</code> and <code>string[]</code> map to native PostgreSQL arrays.
-* '''Ranges:''' <code>Range<int></code> maps to <code>int4range</code>; <code>Range<DateTime></code> maps to <code>tsrange</code>.
+* '''Arrays:''' <code>int[]</code> and <code>string[]</code> map to native PostgreSQL arrays (PostgreSQL, CockroachDB, YugabyteDB).
+* '''Ranges:''' <code>Range&lt;int&gt;</code> maps to <code>int4range</code>, <code>Range&lt;long&gt;</code> to <code>int8range</code>, <code>Range&lt;DateTime&gt;</code> to <code>tsrange</code>, <code>Range&lt;DateTimeOffset&gt;</code> to <code>tstzrange</code>, <code>Range&lt;DateOnly&gt;</code> to <code>daterange</code>, <code>Range&lt;decimal&gt;</code> to <code>numrange</code>.
 
 === 4. Network, Temporal, and Key-Value Types ===
 * '''Network:''' <code>Inet</code> (<code>inet</code>), <code>Cidr</code> (<code>cidr</code>), <code>MacAddress</code> (<code>macaddr</code>).
 * '''Intervals:''' <code>PostgreSqlInterval</code> (PostgreSQL <code>interval</code>), <code>IntervalYearMonth</code> and <code>IntervalDaySecond</code> (Oracle's two interval types).
 * '''Key-value:''' <code>HStore</code> for PostgreSQL's <code>hstore</code> column type.
 * '''Concurrency token:''' <code>RowVersion</code> for SQL Server's 8-byte <code>rowversion</code>/<code>timestamp</code>.
+* '''Hierarchy:''' <code>HierarchyId</code> for SQL Server's <code>hierarchyid</code> (text on other databases).
 
 See [[v2-Advanced-Value-Types|Advanced Value Types]] for usage examples, per-dialect wiring, and the distinction between <code>JsonValue</code>, <code>JsonDocument</code>, and <code>[Json]</code>.
 
@@ -43,9 +46,9 @@ See [[v2-Advanced-Value-Types|Advanced Value Types]] for usage examples, per-dia
 
 pengdows.crud enforces a strict '''UTC-only''' policy for all temporal data to prevent the "timezone-drift" bugs common in distributed systems.
 
-* '''DateTime:''' Always treated as UTC.
+* '''DateTime:''' Always treated as UTC: <code>Local</code> values are converted to UTC and <code>Unspecified</code> values are taken as UTC, never as the host's local time. Values read back are <code>DateTimeKind.Utc</code>.
 * '''DateTimeOffset:''' Normalized to UTC before being sent to the database.
-* '''Precision:''' Dialects automatically handle precision quirks (e.g., ensuring <code>DATETIME2(6)</code> in SQL Server to match .NET's 7-digit tick precision).
+* '''Precision:''' When a column holds fewer fractional-second digits than .NET's seven, the extra digits are truncated, never rounded (rounding could carry across a second or a day). Databases that truncate on their own are left alone; for those that would round (such as SQL Server below scale 7, Oracle, Sybase ASE <code>SMALLDATETIME</code>) the gateways learn each column's declared scale and truncate before binding.
 
 == Registering Custom Types ==
 

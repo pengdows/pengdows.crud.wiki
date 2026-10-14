@@ -1,6 +1,6 @@
 = SqlContainer =
 
-<code>ISqlContainer</code> is the SQL-building and execution layer underneath both [[v2-TableGateway|TableGateway]] and [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]] — and is also the right tool for hand-written SQL that doesn't fit either gateway's shape. This page was previously missing for v2 entirely (only a v1 page existed); it supersedes that page, which is stale relative to the current API (missing method names, missing databases, and missing stored-procedure detail added since).
+<code>ISqlContainer</code> is the SQL-building and execution layer underneath both [[v2-TableGateway|TableGateway]] and [[v2-PrimaryKeyTableGateway|PrimaryKeyTableGateway]] — and is also the right tool for hand-written SQL that doesn't fit either gateway's shape.
 
 == Construction ==
 
@@ -11,7 +11,7 @@ using var sc2 = context.CreateSqlContainer("SELECT 1"); // pre-seeded query text
 
 == Building SQL ==
 
-<code>Query</code> is a <code>StringBuilder</code> — append to it directly. Parameters are added via <code>AddParameterWithValue</code>/<code>AddParameter</code>/<code>CreateDbParameter</code>, and rendered into the query text with <code>MakeParameterName</code> (dialect-correct: <code>@name</code>, <code>:name</code>, or positional <code>?</code>).
+<code>Query</code> is an <code>ISqlQueryBuilder</code> (fluent <code>Append</code>/<code>AppendLine</code>/<code>AppendFormat</code>/<code>Replace</code>/<code>Clear</code>) — append to it directly. Parameters are added via <code>AddParameterWithValue</code>/<code>AddParameter</code>/<code>CreateDbParameter</code>, and rendered into the query text with <code>MakeParameterName</code> (dialect-correct: <code>@name</code>, <code>:name</code>, or positional <code>?</code>).
 
 <source lang="csharp">
 using var sc = context.CreateSqlContainer();
@@ -27,7 +27,7 @@ Always use <code>WrapObjectName</code> for identifiers — never hand-write quot
 
 == Execution Methods ==
 
-All return <code>ValueTask</code>:
+All return <code>ValueTask</code>. Each has overloads taking a <code>CancellationToken</code> and/or an <code>ExecutionType</code> (<code>Read</code>/<code>Write</code>):
 
 * <code>ExecuteNonQueryAsync(CommandType commandType = CommandType.Text)</code> — INSERT/UPDATE/DELETE, returns affected row count
 * <code>ExecuteScalarRequiredAsync&lt;T&gt;(...)</code> / <code>ExecuteScalarOrNullAsync&lt;T&gt;(...)</code> — single value, required vs. nullable
@@ -58,43 +58,46 @@ await sc.ExecuteNonQueryAsync(CommandType.StoredProcedure);
 
 === Capturing a return value (SQL Server only) ===
 
-Use <code>WrapForCreateWithReturn()</code>, <code>WrapForUpdateWithReturn()</code>, or <code>WrapForDeleteWithReturn()</code> — all three are equivalent; pick whichever name fits your call site semantically — instead of the <code>CommandType.StoredProcedure</code> path:
+Call <code>WrapForStoredProc(ExecutionType, includeParameters, captureReturn: true)</code> instead of the <code>CommandType.StoredProcedure</code> path:
 
 <source lang="csharp">
 using var sc = context.CreateSqlContainer("dbo.ReturnFive");
-var wrapped = sc.WrapForUpdateWithReturn();
+var wrapped = sc.WrapForStoredProc(ExecutionType.Write, captureReturn: true);
 sc.Clear();
 sc.Query.Append(wrapped);
-// wrapped == "DECLARE @__ret INT;\nEXEC @__ret = dbo.ReturnFive;\nSELECT @__ret;"
+// wrapped == "DECLARE @__ret INT;\nEXEC @__ret = \"dbo\".\"ReturnFive\";\nSELECT @__ret;"
+// (no semicolons where the dialect doesn't take them as statement separators)
 
 var returnValue = await sc.ExecuteScalarOrNullAsync<int>();
 </source>
 
-Return-value capture only works on <code>ProcWrappingStyle.Exec</code> (SQL Server) — every other dialect throws <code>NotSupportedException</code> if you try it. <code>ProcWrappingStyle.None</code> (SQLite, DuckDB) means stored procedures aren't supported at all: any stored-proc call throws <code>NotSupportedException</code> regardless of which pattern you use.
+Return-value capture only works on <code>ProcWrappingStyle.Exec</code> (SQL Server and Sybase ASE) — every other dialect throws <code>NotSupportedException</code> if you try it. <code>ProcWrappingStyle.None</code> means stored procedures aren't supported at all: any stored-proc call throws <code>NotSupportedException</code> regardless of which pattern you use. (The concrete <code>SqlContainer</code> also has <code>WrapForCreateWithReturn</code>/<code>WrapForUpdateWithReturn</code>/<code>WrapForDeleteWithReturn</code> shortcuts, but they are not on <code>ISqlContainer</code>.)
 
 === Per-database call syntax ===
 
 {| class="wikitable"
 ! Style !! Databases !! Generated syntax
 |-
-| <code>Exec</code> || SQL Server || <code>EXEC proc arg1, arg2</code> — space-separated, '''not''' parenthesized. Output-capable parameters get an <code> OUTPUT</code> suffix appended after that specific argument.
+| <code>Exec</code> || SQL Server, Sybase ASE || <code>EXEC proc arg1, arg2</code> — space-separated, '''not''' parenthesized. On SQL Server, output-capable parameters get an <code> OUTPUT</code> suffix appended after that specific argument.
 |-
-| <code>Call</code> || MySQL, MariaDB, Db2 || <code>CALL proc(arg1, arg2)</code>
+| <code>Call</code> || MySQL, MariaDB, Aurora MySQL, SingleStore, Db2, SAP HANA, Snowflake || <code>CALL proc(arg1, arg2)</code>
 |-
 | <code>Oracle</code> || Oracle || <code>BEGIN proc(arg1, arg2); END;</code> (PL/SQL anonymous block)
 |-
-| <code>PostgreSQL</code> || PostgreSQL, CockroachDB, YugabyteDB || '''<code>ExecutionType</code>-branched:''' <code>SELECT * FROM func(args)</code> for <code>Read</code>, <code>CALL proc(args)</code> for <code>Write</code> (requires PostgreSQL 11+; pre-11 has no <code>CALL</code>, functions only)
+| <code>PostgreSQL</code> || PostgreSQL, Aurora PostgreSQL, CockroachDB, YugabyteDB || '''<code>ExecutionType</code>-branched:''' <code>SELECT * FROM func(args)</code> for <code>Read</code>, <code>CALL proc(args)</code> for <code>Write</code> (requires PostgreSQL 11+; pre-11 has no <code>CALL</code>, functions only)
 |-
-| <code>ExecuteProcedure</code> || Firebird || '''<code>ExecutionType</code>-branched:''' <code>SELECT * FROM proc(args)</code> for <code>Read</code>, <code>EXECUTE PROCEDURE proc(args)</code> for <code>Write</code>. Firebird disallows empty <code>()</code> — omitted entirely when there are no arguments.
+| <code>ExecuteProcedure</code> || Firebird, InterBase || '''<code>ExecutionType</code>-branched:''' <code>SELECT * FROM proc(args)</code> for <code>Read</code>, <code>EXECUTE PROCEDURE proc(args)</code> for <code>Write</code>. The <code>()</code> is omitted entirely when there are no arguments.
 |-
-| <code>None</code> || SQLite, DuckDB || Unsupported — throws <code>NotSupportedException</code>
+| <code>Informix</code> || Informix || <code>EXECUTE PROCEDURE proc(args)</code>
+|-
+| <code>None</code> || SQLite, DuckDB, TiDB, Spanner, FlatFile, Access || Unsupported — throws <code>NotSupportedException</code>
 |}
 
-For PostgreSQL and Firebird, pass the correct <code>ExecutionType</code> to whichever execution method you call — it determines which of the two syntaxes gets generated, not just an execution hint.
+For the PostgreSQL and ExecuteProcedure styles, pass the correct <code>ExecutionType</code> to whichever execution method you call — it determines which of the two syntaxes gets generated, not just an execution hint.
 
 == HasWhereAppended ==
 
-A flag your own custom-SQL code sets and checks to track whether a <code>WHERE</code> clause has already been started, so conditionally-appended predicates know whether to prepend <code>WHERE</code> or <code>AND</code>. Not enforced by the container itself — it's a convenience flag for your own SQL-building code.
+A read-only flag that is true once a gateway retrieve builder has appended a <code>WHERE</code> clause to the container (its setter is internal); <code>Clone</code> copies it. A container you build entirely by hand always reports <code>false</code>, so track a hand-written <code>WHERE</code> yourself.
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

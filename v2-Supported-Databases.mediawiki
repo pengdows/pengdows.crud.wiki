@@ -1,24 +1,82 @@
 = Supported Databases =
 
-'''pengdows.crud 2.0''' is built for modern .NET 8+ environments and supports a wide range of relational databases. It leverages a powerful dialect system to ensure portability while taking full advantage of database-specific features.
+'''pengdows.crud 2.0''' is built for modern .NET 8+ environments (<code>net8.0</code> and <code>net10.0</code>) and supports a wide range of relational databases. It leverages a powerful dialect system to ensure portability while taking full advantage of database-specific features.
+
+== Every SupportedDatabase value ==
+
+The <code>SupportedDatabase</code> enum has 23 product values. 2.0.0 to 2.0.5 shipped the first fourteen; 2.0.6 added the other nine (Db2, FlatFile, SingleStore, SybaseASE, Spanner, Informix, SapHana, InterBase, Access).
+
+{| class="wikitable"
+! Value !! Product !! Dialect !! Added !! Notes
+|-
+| <code>SqlServer</code> || SQL Server / Azure SQL / LocalDB || SqlServerDialect || 2.0.0 || 
+|-
+| <code>PostgreSql</code> || PostgreSQL || PostgreSqlDialect || 2.0.0 || Also Citus, TimescaleDB, Fujitsu Enterprise Postgres (see below)
+|-
+| <code>Oracle</code> || Oracle || OracleDialect || 2.0.0 || 
+|-
+| <code>MySql</code> || MySQL || MySqlDialect || 2.0.0 || Also Percona Server (see below)
+|-
+| <code>MariaDb</code> || MariaDB || MariaDbDialect || 2.0.0 || 
+|-
+| <code>Sqlite</code> || SQLite || SqliteDialect || 2.0.0 || 
+|-
+| <code>DuckDB</code> || DuckDB || DuckDbDialect || 2.0.0 || 
+|-
+| <code>Firebird</code> || Firebird || FirebirdDialect || 2.0.0 || 
+|-
+| <code>CockroachDb</code> || CockroachDB || CockroachDbDialect || 2.0.0 || 
+|-
+| <code>YugabyteDb</code> || YugabyteDB || YugabyteDbDialect || 2.0.0 || 
+|-
+| <code>TiDb</code> || TiDB || TiDbDialect || 2.0.0 || 
+|-
+| <code>Snowflake</code> || Snowflake || SnowflakeDialect || 2.0.0 || Cloud only
+|-
+| <code>AuroraMySql</code> || Aurora MySQL || MySqlDialect || 2.0.0 || Detection label; behaves as MySQL
+|-
+| <code>AuroraPostgreSql</code> || Aurora PostgreSQL || PostgreSqlDialect || 2.0.0 || Detection label; behaves as PostgreSQL
+|-
+| <code>Db2</code> || IBM Db2 for LUW || Db2Dialect || 2.0.6 || LUW only; z/OS and Db2 for i are not supported
+|-
+| <code>FlatFile</code> || pengdows.flatfile (CSV/TSV/fixed-width/NDJSON files) || FlatFileDialect || 2.0.6 || Embedded; no dependency on the flatfile package
+|-
+| <code>SingleStore</code> || SingleStore || MySqlDialect || 2.0.6 || Detected as its own value, then runs the MySQL dialect
+|-
+| <code>SybaseASE</code> || SAP / Sybase ASE || SybaseAseDialect || 2.0.6 || T-SQL family, own dialect
+|-
+| <code>Spanner</code> || Google Cloud Spanner (PostgreSQL interface, PGAdapter) || SpannerDialect || 2.0.6 || Subclass of the PostgreSQL dialect
+|-
+| <code>Informix</code> || IBM Informix Dynamic Server || InformixDialect || 2.0.6 || 
+|-
+| <code>SapHana</code> || SAP HANA || HanaDialect || 2.0.6 || Opt-in integration suite (needs 16-32 GB RAM)
+|-
+| <code>InterBase</code> || Embarcadero InterBase || InterBaseDialect || 2.0.6 || Opt-in integration suite (node-locked license)
+|-
+| <code>Access</code> || Microsoft Access (Jet/ACE, via OLE DB) || AccessDialect || 2.0.6 || Windows only
+|}
+
+Percona Server for MySQL, Citus, TimescaleDB and Fujitsu Enterprise Postgres are '''subsidiary forks''': each reports itself as plain MySQL or PostgreSQL, is detected as that parent, and has no <code>SupportedDatabase</code> value of its own. If product detection cannot identify the database at all, the library falls back to the SQL-92 dialect (which has no enum value).
+
+The sections below cover the original databases first, then the nine added in 2.0.6.
 
 == Fully Supported Databases ==
 
 The following databases are directly tested and optimized in 2.0:
 
 === SQL Server / Azure SQL / LocalDB ===
-* '''Optimizations:''' Uses native <code>MERGE</code> for upserts, optimized parameter handling, and support for <code>DbDataSource</code>.
+* '''Optimizations:''' Uses native <code>MERGE</code> for upserts and optimized parameter handling; the session forces <code>ANSI_NULLS</code>, <code>QUOTED_IDENTIFIER</code> and related <code>SET</code> options ON on every connection.
 * '''Legacy Support:''' Automatically handles older versions while preferring modern syntax for Azure SQL.
-* '''DbMode:''' Use <code>KeepAlive</code> for LocalDB to prevent automatic database unload.
+* '''DbMode:''' LocalDB is coerced to <code>PreventDatabaseUnload</code> (which <code>Best</code> selects) to prevent automatic database unload; an explicit <code>Standard</code> is honored.
 
 === PostgreSQL / CockroachDB / YugabyteDB ===
 * '''Optimizations:''' First-class support for <code>NpgsqlDataSource</code>, native <code>JSONB</code>, arrays, and <code>INSERT ... ON CONFLICT</code>.
-* '''Isolation:''' Portable <code>SafeNonBlockingReads</code> maps to native snapshot behaviors.
+* '''Isolation:''' Portable <code>SafeNonBlockingReads</code> maps to <code>RepeatableRead</code> on the PostgreSQL dialect.
 * '''CockroachDB:''' Explicitly optimized for serializable isolation and retry-safe logic.
 * '''Verified-compatible forks:''' Citus, TimescaleDB, and Fujitsu Enterprise Postgres all report themselves via the standard product-detection mechanism as plain PostgreSQL — no separate dialect or <code>SupportedDatabase</code> value needed. All three were verified live against real containers (full test-provider suite, 100% pass, same check count as vanilla PostgreSQL). See [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]] for the connection-setup quirks Fujitsu Enterprise Postgres specifically requires. EDB Postgres Extended is very likely also fine (same wire protocol/version-string shape) but has no public Docker image to verify against — EDB moved it behind a private, subscription-gated registry.
 
 === Oracle ===
-* '''Optimizations:''' Native <code>MERGE</code> support, automatic <code>NUMBER</code> type coercion, and standard <code>BEGIN...END</code> wrapping for stored procedures.
+* '''Optimizations:''' Native <code>MERGE</code> support, automatic <code>NUMBER</code> type coercion, and Oracle-style stored procedure wrapping.
 * '''Type System:''' Advanced handling for <code>INTERVAL</code> types and native JSON (12c+).
 
 === MySQL / MariaDB / TiDB ===
@@ -33,8 +91,47 @@ The following databases are directly tested and optimized in 2.0:
 === Snowflake ===
 * '''New in 2.0:''' Dedicated dialect for Snowflake, handling its specific session management and SQL standard quirks.
 
+=== Aurora MySQL / Aurora PostgreSQL ===
+* Managed AWS services with no Docker image, detected at runtime and reported as <code>Product</code>. Everything else (dialect class, session settings, isolation levels, type mappings, exception translation) is the MySQL or PostgreSQL behavior. Treat both values alike in code that branches on the engine.
+
+== Databases added in 2.0.6 ==
+
+=== Db2 (LUW only) ===
+* Only Db2 for Linux/Unix/Windows is supported. A server not recognized as LUW logs a warning rather than refusing.
+* <code>DbMode.Best</code> selects <code>PreventDatabaseUnload</code> on a detected LUW server; an explicit <code>Standard</code> is honored.
+* Native <code>MERGE</code>, savepoints, <code>CALL</code> for stored procedures, named <code>@</code> parameters.
+
+=== FlatFile (pengdows.flatfile) ===
+* Embedded provider over delimited, fixed-width and NDJSON files; parameters are named <code>:name</code>. <code>Best</code>, <code>Standard</code> and <code>PreventDatabaseUnload</code> all resolve to <code>SingleWriter</code>.
+* <code>MERGE</code> upserts and savepoints work; there are no stored procedures.
+
+=== SingleStore ===
+* Detected through a dedicated probe and given its own <code>SupportedDatabase</code> value, but runs <code>MySqlDialect</code>. Prepared statements are disabled, savepoints are not supported, and it accepts writes inside a read-only transaction (the dialect does not claim to enforce read-only transactions there).
+
+=== Sybase ASE ===
+* Own <code>SybaseAseDialect</code>; named <code>@</code> parameters, <code>EXEC</code> procedure style, <code>MERGE</code> supported, prepared statements disabled, no <code>INSERT ... RETURNING</code>.
+
+=== Spanner ===
+* Reached through Spanner's PostgreSQL interface (PGAdapter). <code>MERGE</code> and savepoints are not supported; stored procedures are not wrapped.
+
+=== Informix ===
+* Positional <code>?</code> parameters only; native paging is <code>SKIP n FIRST m</code>; stored procedures use <code>EXECUTE PROCEDURE</code>. <code>MERGE</code> works but has no conditional matched clause, so upserting a <code>[Version]</code> entity is refused.
+
+=== SAP HANA ===
+* Positional <code>?</code> parameters only; <code>MERGE</code>, savepoints and <code>CALL</code> procedures work. Opt-in in the integration suite (<code>INCLUDE_SAPHANA=true</code>).
+
+=== InterBase ===
+* Named <code>@</code> parameters; no <code>MERGE</code>, no identity columns, no <code>RETURNING</code>: generated keys use a GENERATOR plus <code>GEN_ID</code>. Opt-in in the integration suite (<code>INCLUDE_INTERBASE=true</code>).
+
+=== Access (Windows only) ===
+* Reached through OLE DB (ACE provider); positional <code>?</code> parameters, <code>[bracket]</code> identifier quoting (the only dialect that does not use ANSI double quotes), no stored procedures.
+* No <code>MERGE</code>/<code>ON CONFLICT</code>/<code>ON DUPLICATE KEY</code>: <code>UpsertAsync</code> throws <code>NotSupportedException</code>.
+* Embedded file engine: <code>Best</code> selects <code>SingleWriter</code>.
+
+See [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]] for the quirks behind these summaries.
+
 === Firebird ===
-* '''Optimizations:''' Strong SQL standard compliance with native <code>MERGE</code> and Savepoint support.
+* '''Optimizations:''' Strong SQL standard compliance with native <code>MERGE</code> (2.0+) and Savepoint support. <code>DbMode.Best</code> selects <code>PreventDatabaseUnload</code>.
 
 == Database Support Criteria ==
 
@@ -50,8 +147,8 @@ To be fully supported by pengdows.crud 2.0, a database must:
 
 The 2.0 dialect system ensures that your code remains portable. If you move from SQL Server to PostgreSQL, the framework automatically translates:
 * '''Upserts:''' <code>MERGE</code> → <code>ON CONFLICT</code>
-* '''Identifiers:''' <code>[name]</code> → <code>"name"</code>
-* '''Parameters:''' <code>@p1</code> → <code>$1</code>
+* '''Identifiers:''' every dialect quotes with ANSI double quotes (<code>"name"</code>) except Access, which uses <code>[name]</code>
+* '''Parameters:''' <code>@name</code> → <code>:name</code> (Oracle, Snowflake, FlatFile), <code>$name</code> (DuckDB) or positional <code>?</code> (Informix, SAP HANA, Access)
 
 == Related Pages ==
 * [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]]

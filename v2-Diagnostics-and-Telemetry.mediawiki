@@ -37,7 +37,7 @@ context.MetricsUpdated += (sender, metrics) => {
 |-
 | '''Connections''' || <code>ConnectionsOpened</code> / <code>Closed</code> || Total lifecycle counts for physical connections.
 |-
-| '''Pool Health''' || <code>AvgConnectionWaitMs</code> || Time spent waiting for a slot in the Pool Governor.
+| '''Pool Health''' || <code>ReadPoolWaits</code> / <code>WritePoolWaits</code> / <code>ReadPoolTimeouts</code> / <code>WritePoolTimeouts</code> || How often callers waited for, or timed out waiting for, a slot in the Pool Governor (per role; <code>Read</code> and <code>Write</code> also carry per-role metrics).
 |-
 | '''Performance''' || <code>P95CommandMs</code> / <code>P99CommandMs</code> || High-percentile latency tracking for query execution.
 |-
@@ -63,8 +63,8 @@ pengdows.crud integrates with <code>Microsoft.Extensions.Logging</code>. To see 
 }
 </source>
 
-* '''Debug:''' Logs the SQL statement (safe for production, no parameters).
-* '''Trace:''' Logs the SQL statement '''and''' all parameter values (development only).
+* '''Debug:''' Logs the SQL statement and, for parameterized commands, each parameter's name, <code>DbType</code> and direction. Parameter values are '''never''' logged at any level.
+* The statement text is the parameterized SQL, so it is safe for production unless you append literals to <code>Query</code> yourself.
 
 === OpenTelemetry Integration ===
 Because pengdows.crud uses standard ADO.NET providers, it works seamlessly with existing OpenTelemetry instrumentations. It also emits '''its own''' tracing spans — the <code>.AddSource("pengdows.crud")</code> line below isn't boilerplate, it's what unlocks that:
@@ -86,32 +86,32 @@ services.AddOpenTelemetry()
 |-
 | <code>db.name</code> || The context's name
 |-
-| <code>db.statement</code> || The actual query text as built — parameterized, never interpolated literal values, since <code>Query</code> is built through the normal parameter-binding path
+| <code>db.statement</code> || The actual query text as built (parameterized when built through the normal parameter-binding path), truncated to 4000 characters
 |-
 | <code>db.operation</code> || <code>"ExecuteNonQuery"</code> or <code>"ExecuteReader"</code>
 |-
 | <code>pengdows.context_id</code> || The owning <code>DatabaseContext</code>'s root ID — the same tag the <code>pengdows.crud.opentelemetry</code> metrics adapter uses internally to attribute activity, so you can correlate a trace span with which <code>DatabaseContext</code> instance produced it in a multi-context (e.g. multi-tenant) application
 |}
 
-This works with '''zero extra packages''' — no `pengdows.crud.opentelemetry` install required, just the `.AddSource("pengdows.crud")` line above against your existing `TracerProviderBuilder`. This is distinct from that metrics package, which exports counters/histograms, not trace spans — see [[v2-Type-System|the type system page]]... actually see `docs/opentelemetry-metrics.md` in the repo for that separate capability.
+This works with '''zero extra packages''' — no `pengdows.crud.opentelemetry` install required, just the `.AddSource("pengdows.crud")` line above against your existing `TracerProviderBuilder`. This is distinct from the separate metrics package, which exports counters/histograms, not trace spans — see <code>docs/opentelemetry-metrics.md</code> in the repo for that capability.
 
 == Health Checks ==
 
 A robust 2.0 health check should monitor both basic connectivity and pool saturation.
 
 <source lang="csharp">
-public class DatabaseHealthCheck(IDatabaseContext context) : IHealthCheck
+public class DatabaseHealthCheck(IDatabaseContext db) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
     {
         try
         {
             // 1. Check connectivity
-            var sc = context.CreateSqlContainer("SELECT 1");
-            await sc.ExecuteScalarRequiredAsync<int>();
+            await using var sc = db.CreateSqlContainer("SELECT 1");
+            await sc.ExecuteScalarRequiredAsync<int>(CommandType.Text, ct);
             
             // 2. Check pool saturation
-            var metrics = context.Metrics;
+            var metrics = db.Metrics;
             if (metrics.ConnectionsCurrent > 100) // Example threshold
                 return HealthCheckResult.Degraded("High pool pressure");
 

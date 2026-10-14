@@ -2,7 +2,7 @@
 
 pengdows.crud 2.0 ships a set of immutable value objects for database types that have no
 primitive .NET equivalent — PostgreSQL network/range/interval types, spatial data, <code>HSTORE</code>,
-and SQL Server's <code>rowversion</code>. This page covers real, working usage. See
+SQL Server's <code>rowversion</code> and <code>hierarchyid</code>. This page covers real, working usage. See
 [[v2-Type-System|Advanced Type System]] for the high-level architecture.
 
 == No special attribute required ==
@@ -33,15 +33,16 @@ public class Host
 
 * <code>Inet</code> — an IP address with an optional CIDR prefix. <code>Inet.Parse("192.168.1.1/24")</code>. Maps to <code>inet</code>.
 * <code>Cidr</code> — a network subnet; unlike <code>Inet</code> the prefix is required and host bits are canonicalized to zero. <code>Cidr.Parse("10.0.0.0/8")</code>. Maps to <code>cidr</code>.
-* <code>MacAddress</code> — wraps <code>System.Net.NetworkInformation.PhysicalAddress</code>; accepts colon-, hyphen-, or dot-separated input, always renders colon-separated uppercase. Maps to <code>macaddr</code>.
+* <code>MacAddress</code> — wraps <code>System.Net.NetworkInformation.PhysicalAddress</code>; accepts colon-, hyphen-, or dot-separated input, always renders colon-separated uppercase. Maps to <code>macaddr</code> (6-byte) or <code>macaddr8</code> (8-byte), chosen by the address's length.
 
 == Ranges ==
 
 <code>Range&lt;T&gt;</code> (<code>T : struct</code>) represents a bounded range with independent
 inclusive/exclusive brackets on each side, parsed from and rendered as PostgreSQL bracket
-notation (<code>"[1, 10)"</code>). Registered out of the box for <code>Range&lt;int&gt;</code>
-(<code>int4range</code>) and <code>Range&lt;DateTime&gt;</code> (<code>tsrange</code>) on
-PostgreSQL/CockroachDB/YugabyteDB.
+notation (<code>"[1, 10)"</code>). Registered out of the box on PostgreSQL/CockroachDB/YugabyteDB for
+<code>Range&lt;int&gt;</code> (<code>int4range</code>), <code>Range&lt;long&gt;</code> (<code>int8range</code>),
+<code>Range&lt;DateTime&gt;</code> (<code>tsrange</code>), <code>Range&lt;DateTimeOffset&gt;</code> (<code>tstzrange</code>),
+<code>Range&lt;DateOnly&gt;</code> (<code>daterange</code>) and <code>Range&lt;decimal&gt;</code> (<code>numrange</code>).
 
 == Intervals ==
 
@@ -54,14 +55,14 @@ PostgreSQL/CockroachDB/YugabyteDB.
 <code>HStore</code> represents PostgreSQL's <code>hstore</code> key/value column type. It implements
 <code>IEnumerable&lt;KeyValuePair&lt;string,string?&gt;&gt;</code>, has an indexer (<code>tags["key"]</code>),
 and round-trips PostgreSQL's canonical string format with correct quoting/escaping and
-<code>NULL</code> value handling.
+<code>NULL</code> value handling. The parameter mapping is registered for PostgreSQL and YugabyteDB (not CockroachDB, which has no <code>hstore</code>).
 
 == JsonValue vs. JsonDocument vs. [Json] ==
 
 There are three distinct, non-interchangeable ways to work with JSON columns — pick the one that matches what you're modeling:
 
 * <code>JsonValue</code> (<code>pengdows.crud.types.valueobjects</code>) — a lazy wrapper around a raw JSON string, <code>JsonDocument</code>, or <code>JsonElement</code>. Provider-agnostic; prefer this for a property that's "just JSON" you don't want to model as a POCO.
-* <code>System.Text.Json.JsonDocument</code> — also supported directly, with explicit per-provider mappings (<code>jsonb</code> on PostgreSQL family, native <code>JSON</code> on MySQL/TiDB, <code>NVARCHAR(MAX)</code> on SQL Server).
+* <code>System.Text.Json.JsonDocument</code> — also supported directly, with explicit per-provider mappings (<code>jsonb</code> on the PostgreSQL family, native <code>JSON</code> on MySQL and TiDB, <code>NVARCHAR(MAX)</code> on SQL Server).
 * <code>[Json]</code> (<code>pengdows.crud.attributes.JsonAttribute</code>) — a different mechanism entirely: put this on a property typed as your own POCO, and pengdows.crud serializes/deserializes it to/from the JSON column for you. Use this when you have a real shape, not just an opaque JSON blob.
 
 == Spatial: Geometry and Geography ==
@@ -75,10 +76,23 @@ var geo   = Geography.FromWellKnownBinary(wkbBytes, srid: 4326);
 var shape = Geometry.FromGeoJson(geoJsonString, srid: 4326);
 </source>
 
-Wired for SQL Server (as a UDT, <code>geometry</code>/<code>geography</code>) and PostgreSQL/PostGIS
-(as <code>Binary</code>/WKB). Use <code>Geometry</code> for engineering drawings, maps, or local
+Conversion is owned by each dialect:
+
+* '''SQL Server:''' <code>geometry</code>/<code>geography</code>, sent as SRID-prefixed WKB in a <code>varbinary</code> parameter and built server-side with <code>STGeomFromWKB</code>. <code>Microsoft.SqlServer.Types</code> is not required.
+* '''PostgreSQL, CockroachDB, YugabyteDB:''' PostGIS-style EWKB as <code>Binary</code>.
+* '''MySQL, MariaDB, Aurora MySQL:''' <code>GEOMETRY</code> in the server's internal format (4-byte SRID + WKB) as <code>Binary</code>.
+* '''SingleStore:''' WKT text.
+* '''Snowflake:''' <code>GEOGRAPHY</code>/<code>GEOMETRY</code> as text.
+* '''SAP HANA:''' EWKB as <code>Binary</code> (<code>ST_GEOMETRY</code>).
+* '''Oracle:''' <code>SDO_GEOMETRY</code> as extended WKT.
+
+Other databases have no spatial mapping. Use <code>Geometry</code> for engineering drawings, maps, or local
 surveys where Euclidean distance is meaningful; use <code>Geography</code> for real-world
 lat/lon coordinates.
+
+== HierarchyId ==
+
+<code>HierarchyId</code> models a node path such as <code>/1/2.5/</code> with SQL Server <code>hierarchyid</code> semantics: <code>Parse</code>/<code>TryParse</code>, <code>Root</code>, <code>Level</code>, <code>GetAncestor(n)</code>, <code>IsDescendantOf(parent)</code>, and SQL Server's depth-first ordering through <code>IComparable</code>. It reads SQL Server's stored encoding without <code>Microsoft.SqlServer.Types</code>; on other databases it is stored as its text path.
 
 == RowVersion ==
 

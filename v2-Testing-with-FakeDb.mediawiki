@@ -4,7 +4,7 @@ The <code>pengdows.crud.fakeDb</code> package provides a complete, high-performa
 
 == Core Capabilities ==
 
-* '''Database Emulation:''' Pretend to be any supported database (SQL Server, Postgres, Oracle, etc.) to test dialect-specific SQL generation.
+* '''Database Emulation:''' Pretend to be any <code>SupportedDatabase</code> to test dialect-specific SQL generation. Schema files ship for all 23 products, including the nine added in 2.0.6 (Db2, FlatFile, SingleStore, SybaseASE, Spanner, Informix, SapHana, InterBase, Access). A product with no specific server-version string (e.g. SybaseASE, Informix, SapHana, InterBase) reports version <code>1.0</code>; call <code>SetServerVersion</code> when a test needs a particular one.
 * '''Result Simulation:''' Pre-configure results for <code>ExecuteScalar</code>, <code>ExecuteReader</code>, and <code>ExecuteNonQuery</code>.
 * '''Failure Injection:''' Simulate connection timeouts, transaction failures, and broken connections to test your application's resilience.
 * '''Data Persistence:''' Optionally persist data changes across multiple connections from the same factory.
@@ -69,10 +69,12 @@ Assert.Equal(2, users.Count);
 <source lang="csharp">
 var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
 
-// Throw when a specific command text is executed
+// Throw when a command whose text is exactly this string is executed
+// (the match is on the full command text, so use SQL you wrote yourself or read
+// the generated text from sc.Query.ToString())
 factory.SetCommandFailure(
-    "INSERT INTO openidentify.users",
-    new InvalidOperationException("Simulated insert failure")
+    "UPDATE users SET active = 0",
+    new InvalidOperationException("Simulated update failure")
 );
 </source>
 
@@ -88,10 +90,11 @@ var factory = new fakeDbFactory(
     new TimeoutException("Connection timed out")
 );
 
-var context = new DatabaseContext("test", factory);
-// This will throw the configured TimeoutException
-await Assert.ThrowsAsync<TimeoutException>(
-    () => context.BeginTransactionAsync().AsTask());
+// DatabaseContext opens a connection while it is constructed, so construction fails;
+// the configured exception is preserved as InnerException
+var ex = Assert.Throws<ConnectionFailedException>(
+    () => new DatabaseContext("Host=fake;Database=test", factory));
+Assert.IsType<TimeoutException>(ex.InnerException);
 </source>
 
 Other failure modes:
@@ -116,10 +119,11 @@ If your 2.0 application uses <code>DbDataSource</code>, you can use <code>FakeDb
 
 <source lang="csharp">
 var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-var dataSource = new FakeDbDataSource(factory, "Host=fake");
+var dataSource = new FakeDbDataSource("Host=fake", factory);
 
 // Pass the fake data source to your context
-var context = new DatabaseContext(dataSource);
+var config = new DatabaseContextConfiguration { ConnectionString = "Host=fake" };
+var context = new DatabaseContext(config, dataSource, factory);
 </source>
 
 === 5. Data Persistence Across Connections ===
@@ -147,11 +151,11 @@ Assert.NotNull(found);
 The FakeDb fully supports schema-qualified table names such as <code>openidentify.users</code> or <code>wiki.pages</code>. SQL patterns like <code>INSERT INTO openidentify.users ...</code> are parsed correctly — the <code>CleanIdentifier</code> helper strips the schema prefix using <code>LastIndexOf('.')</code>, so the in-memory store always keys by the unqualified table name. Tables in different schemas that share a table name (e.g. <code>a.users</code> vs <code>b.users</code>) will map to the same in-memory bucket, which is intentional for unit test simplicity.
 
 <source lang="csharp">
-[Table("openidentify.users")]
+[Table("users", "openidentify")]
 public class User
 {
-    [Id] [Column("id")] public long Id { get; set; }
-    [Column("email")] public string Email { get; set; } = "";
+    [Id] [Column("id", DbType.Int64)] public long Id { get; set; }
+    [Column("email", DbType.String)] public string Email { get; set; } = "";
 }
 
 // Works correctly — schema prefix is handled transparently
@@ -222,10 +226,14 @@ Every executed command is captured as an immutable <code>CapturedCommand</code>,
 
 <source lang="csharp">
 public sealed record CapturedCommand(string CommandText, IReadOnlyList<CapturedParameter> Parameters);
-public sealed record CapturedParameter(string Name, object? Value);
+public sealed record CapturedParameter(string Name, object? Value)
+{
+    public DbType DbType { get; init; }
+    public string? ProviderType { get; init; }   // set only for Informix provider-typed parameters
+}
 </source>
 
-<code>fakeDbConnection</code> exposes these on the connection instance (also reachable via <code>IFakeDbConnection</code>):
+<code>fakeDbConnection</code> exposes these on the concrete connection instance (<code>factory.CreatedConnections</code> yields <code>fakeDbConnection</code>). <code>IFakeDbConnection</code> exposes only <code>ExecutedNonQueryTexts</code> and <code>CreatedCommands</code> from this group, not the captured-command lists:
 
 * <code>ExecutedNonQueryCommands</code> / <code>ExecutedReaderCommands</code> — <code>List<CapturedCommand></code>, populated automatically on every <code>ExecuteNonQuery</code>/<code>ExecuteReader</code> call. Parameter values are captured '''at execution time''', not by reference, so mutating your entity afterward doesn't retroactively change what the assertion sees.
 * <code>CreatedCommands</code> — every <code>fakeDbCommand</code> the connection has created, for lower-level inspection.
@@ -235,7 +243,8 @@ public sealed record CapturedParameter(string Name, object? Value);
 var conn = factory.CreatedConnections.Single();
 var insert = conn.ExecutedNonQueryCommands.Single();
 Assert.Contains("INSERT INTO", insert.CommandText);
-Assert.Equal("tester", insert.Parameters.Single(p => p.Name == "i0").Value);
+// Name is the parameter name as bound, which can carry the dialect's marker (e.g. "@i0")
+Assert.Equal("tester", insert.Parameters.Single(p => p.Name.TrimStart('@', ':') == "i0").Value);
 </source>
 
 === Command-text-keyed stubbing and failure injection ===
@@ -252,7 +261,7 @@ Beyond the basic enqueue-a-result pattern, results and failures can be tied to a
 
 * '''Register in DI:''' In your test project, register <code>fakeDbFactory</code> as the <code>DbProviderFactory</code> to allow your services to resolve it normally.
 * '''Use <code>fakeDbFactory.Instance</code>:''' For simple tests that don't need failure injection or specific database emulation, use the shared singleton instance. Note: the singleton emulates <code>SupportedDatabase.Unknown</code> (SQL-92 fallback), so use a dedicated factory instance when testing dialect-specific behavior.
-* '''Reset between tests:''' Call <code>factory._sharedDataStore.Clear()</code> (or use a new factory per test) when <code>EnableDataPersistence = true</code> to prevent state leakage.
+* '''Reset between tests:''' Use a new <code>fakeDbFactory</code> per test when <code>EnableDataPersistence = true</code> to prevent state leakage (the shared store is private to the factory).
 
 == Related Pages ==
 * [[v2-TableGateway|TableGateway (Core)]]

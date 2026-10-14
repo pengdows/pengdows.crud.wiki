@@ -1,6 +1,6 @@
 = Dependency Injection Setup =
 
-pengdows.crud 2.0 is designed for modern .NET 8+ applications, leveraging '''Singletons''' and '''Keyed Services''' to achieve maximum performance and resource efficiency.
+pengdows.crud 2.0 is designed for modern .NET 8 and .NET 10 applications, leveraging '''Singletons''' and '''Keyed Services''' to achieve maximum performance and resource efficiency.
 
 == Core Lifecycle Rules ==
 
@@ -8,7 +8,7 @@ The most important change in 2.0 is the lifecycle of the core components:
 
 * '''DatabaseContext: Singleton''' — Acts as a long-lived execution coordinator. Register one per connection string.
 * '''TableGateway: Singleton''' — Stateless and thread-safe. Caches compiled IL accessors for the lifetime of the application.
-* '''IAuditValueResolver: Scoped/Singleton''' — Usually Scoped for web apps (to access <code>HttpContext</code>) or Singleton for background services.
+* '''IAuditValueResolver: Singleton''' — Must be thread-safe/AsyncLocal-based (for example backed by <code>IHttpContextAccessor</code>) because the gateways are Singletons; see Auditing below.
 
 == Basic ASP.NET Core Setup ==
 
@@ -29,10 +29,8 @@ builder.Services.AddSingleton<IDatabaseContext>(sp => {
         ProviderName = SupportedDatabase.PostgreSql.ToString(),
         DbMode = DbMode.Best
     };
-    // Use the factory to resolve the context
-    var factory = sp.GetRequiredService<IDatabaseContextFactory>();
     var providerFactory = sp.GetRequiredKeyedService<DbProviderFactory>(config.ProviderName);
-    return factory.Create(config, providerFactory);
+    return new DatabaseContext(config, providerFactory, sp.GetService<ILoggerFactory>());
 });
 
 // 3. Register your Gateways as Singletons
@@ -65,7 +63,8 @@ builder.Services.AddSingleton(sp => new NpgsqlDataSourceBuilder(connString).Buil
 
 builder.Services.AddSingleton<IDatabaseContext>(sp => {
     var dataSource = sp.GetRequiredService<NpgsqlDataSource>();
-    return new DatabaseContext(dataSource);
+    var config = new DatabaseContextConfiguration { ConnectionString = connString, ProviderName = "Npgsql", DbMode = DbMode.Best };
+    return new DatabaseContext(config, dataSource, NpgsqlFactory.Instance, sp.GetService<ILoggerFactory>());
 });
 </source>
 
@@ -76,7 +75,7 @@ builder.Services.AddSingleton<IDatabaseContext>(sp => {
 <source lang="csharp">
 builder.Services.AddHttpContextAccessor();
 // IAuditValueResolver is Singleton; it uses IHttpContextAccessor internally
-// to access HttpContext.User at the moment CreateAuditValues() is called.
+// to access HttpContext.User at the moment <code>Resolve()</code> is called.
 builder.Services.AddSingleton<IAuditValueResolver, HttpContextAuditValueResolver>();
 builder.Services.AddSingleton<ITableGateway<Order, long>, TableGateway<Order, long>>();
 </source>
@@ -90,8 +89,10 @@ builder.Services.AddSingleton<ITableGateway<Order, long>, TableGateway<Order, lo
 builder.Services.AddKeyedSingleton<DbProviderFactory>("PostgreSql", (sp, key) => NpgsqlFactory.Instance);
 builder.Services.AddKeyedSingleton<DbProviderFactory>("SqlServer", (sp, key) => SqlClientFactory.Instance);
 
-// 2. Register the tenant resolver and registry
+// 2. Register the tenant resolver, a context factory and the registry
+//    (or call AddMultiTenancy(configuration), which registers all of them from configuration)
 builder.Services.AddSingleton<ITenantConnectionResolver, MyTenantResolver>();
+builder.Services.AddSingleton<IDatabaseContextFactory, MyDatabaseContextFactory>();
 builder.Services.AddSingleton<ITenantContextRegistry, TenantContextRegistry>();
 
 // 3. Usage in a service

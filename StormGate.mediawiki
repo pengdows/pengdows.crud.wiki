@@ -136,9 +136,9 @@ Pass an <code>ILogger</code> to <code>StormGate.Create(...)</code> for operation
 |-
 | Admission control || Single global gate || Read/write lane separation (<code>DbMode.SingleWriter</code>)
 |-
-| Metrics || Basic (logging) || 36+ detailed metrics
+| Metrics || Basic (logging) || Detailed connection, command, transaction and pool metrics (<code>DatabaseMetrics</code>)
 |-
-| Multi-dialect || No (provider-agnostic) || Yes (16 database-specific dialects)
+| Multi-dialect || No (provider-agnostic) || Yes (all 23 <code>SupportedDatabase</code> values have dialect support)
 |-
 | Legacy apps || Perfect fit (Dapper, raw ADO.NET, existing EF Core) || Requires migrating data access code
 |}

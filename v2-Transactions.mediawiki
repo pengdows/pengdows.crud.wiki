@@ -4,10 +4,11 @@ pengdows.crud 2.0 provides robust transaction support through a portable '''Isol
 
 == Creating a Transaction ==
 
-In 2.0, <code>BeginTransactionAsync</code> prefers an <code>IsolationProfile</code> instead of a raw <code>IsolationLevel</code>.
+In 2.0, <code>BeginTransaction</code>/<code>BeginTransactionAsync</code> accept either an <code>IsolationProfile</code> (preferred) or a raw <code>IsolationLevel</code>.
 
 <source lang="csharp">
-// Uses the default profile: SafeNonBlockingReads
+// No level or profile: a write transaction uses ReadCommitted (else Serializable, else the
+// first supported level); a read transaction (ExecutionType.Read) uses SafeNonBlockingReads
 await using var tx = await context.BeginTransactionAsync();
 
 // Or specify an intent explicitly
@@ -21,18 +22,50 @@ ADO.NET's <code>IsolationLevel</code> enum is inconsistent across databases. For
 pengdows.crud solves this by mapping '''Isolation Profiles''' to the best available native level for your specific database.
 
 {| class="wikitable"
-! Profile !! Intent !! SQL Server !! PostgreSQL !! MySQL !! CockroachDB !! Snowflake
+! Database !! SafeNonBlockingReads !! StrictConsistency !! FastWithRisks
 |-
-| <code>SafeNonBlockingReads</code> || MVCC/Snapshot style. No dirty reads, no blocking. || <code>Snapshot</code> (if enabled) or <code>ReadCommitted</code> || <code>ReadCommitted</code> || <code>RepeatableRead</code> || <code>Serializable</code> || <code>ReadCommitted</code>
+| SQL Server || <code>Snapshot</code> if enabled, else <code>ReadCommitted</code> (degraded: throws) || <code>Serializable</code> || <code>ReadUncommitted</code>
 |-
-| <code>StrictConsistency</code> || Fully isolated. Prevents phantoms. || <code>Serializable</code> || <code>Serializable</code> || <code>Serializable</code> || <code>Serializable</code> || <code>ReadCommitted</code> (Best available)
+| PostgreSQL / Aurora PostgreSQL / YugabyteDB || <code>RepeatableRead</code> || <code>Serializable</code> || <code>ReadCommitted</code>
 |-
-| <code>FastWithRisks</code> || Dirty reads. Performance at the cost of correctness. || <code>ReadUncommitted</code> || <code>ReadCommitted</code> (No dirty reads) || <code>ReadUncommitted</code> || <code>Serializable</code> || <code>ReadCommitted</code>
+| MySQL / MariaDB / Aurora MySQL || <code>RepeatableRead</code> || <code>Serializable</code> || <code>ReadUncommitted</code>
+|-
+| Oracle || <code>ReadCommitted</code> || <code>Serializable</code> || <code>ReadCommitted</code>
+|-
+| SQLite || <code>ReadCommitted</code> || <code>Serializable</code> || <code>ReadCommitted</code>
+|-
+| DuckDB / CockroachDB || <code>Serializable</code> (the only level) || <code>Serializable</code> || <code>Serializable</code>
+|-
+| Firebird || <code>Snapshot</code> || <code>Serializable</code> || <code>ReadCommitted</code>
+|-
+| TiDB || <code>RepeatableRead</code> || <code>RepeatableRead</code> (degraded: throws) || <code>ReadCommitted</code>
+|-
+| Snowflake || <code>ReadCommitted</code> (the only level) || <code>ReadCommitted</code> (degraded: throws) || <code>ReadCommitted</code>
+|-
+| SingleStore || <code>ReadCommitted</code> (the only level) || <code>ReadCommitted</code> (degraded: throws) || <code>ReadCommitted</code>
+|-
+| Db2 || <code>ReadCommitted</code> (CS) || <code>Serializable</code> (RR) || <code>ReadUncommitted</code> (UR)
+|-
+| Informix || <code>ReadCommitted</code> || <code>Serializable</code> || <code>ReadUncommitted</code>
+|-
+| SAP HANA || <code>ReadCommitted</code> || <code>Serializable</code> || <code>ReadUncommitted</code>
+|-
+| InterBase || <code>Snapshot</code> || <code>Serializable</code> || <code>ReadCommitted</code>
+|-
+| Sybase ASE || <code>RepeatableRead</code> || <code>Serializable</code> || <code>ReadUncommitted</code>
+|-
+| Spanner || <code>RepeatableRead</code> || <code>Serializable</code> || <code>RepeatableRead</code>
+|-
+| Access || <code>ReadCommitted</code> || <code>ReadCommitted</code> (degraded: throws) || <code>ReadUncommitted</code>
+|-
+| FlatFile || <code>RepeatableRead</code> || <code>RepeatableRead</code> (degraded: throws) || <code>ReadUncommitted</code>
 |}
+
+'''"Degraded: throws"''' means <code>BeginTransaction(profile)</code> raises <code>TransactionModeNotSupportedException</code> instead of running below the profile's guarantee. <code>StrictConsistency</code> degrades on every database whose mapped level is not <code>Serializable</code>; <code>SafeNonBlockingReads</code> degrades on SQL Server when snapshot isolation is not enabled. The two read-only exceptions: a read transaction opened with neither a level nor a profile uses the <code>SafeNonBlockingReads</code> mapping and only logs a warning when degraded.
 
 === Why use Profiles? ===
 * '''Snapshot Isolation:''' In SQL Server, <code>SafeNonBlockingReads</code> automatically uses <code>Snapshot</code> isolation if the database is configured for it, preventing readers from blocking writers.
-* '''Degradation Awareness:''' If a database doesn't support a requested level (e.g., Snowflake only supports <code>ReadCommitted</code>), the framework automatically uses the safest available alternative.
+* '''Fails up, never down:''' A profile never silently runs weaker than its guarantee (see the table). An explicit <code>IsolationLevel</code> the database lacks is raised to the weakest supported level that is at least as strong (for example <code>ReadCommitted</code> runs as <code>Serializable</code> on CockroachDB and DuckDB); if nothing at or above it exists (for example <code>Serializable</code> on TiDB, Snowflake or SingleStore) <code>BeginTransaction</code> throws <code>InvalidOperationException</code>.
 * '''Future Proofing:''' Your code remains portable even if you migrate from SQL Server to PostgreSQL or CockroachDB.
 
 == Transaction Lifecycle ==
@@ -47,11 +80,11 @@ await using var tx = await context.BeginTransactionAsync(IsolationProfile.SafeNo
 await gateway.UpdateAsync(entity);
 
 // Must call Commit to persist
-await tx.CommitAsync();
+await tx.CommitAsync(); // or tx.Commit(); a failed commit/rollback throws TransactionException and leaves tx.IsCompleted true
 </source>
 
 === Savepoints ===
-For complex logic, you can use savepoints to roll back parts of a transaction:
+For complex logic, you can use savepoints to roll back parts of a transaction. <code>SavepointAsync</code>, <code>RollbackToSavepointAsync</code> and <code>ReleaseSavepointAsync</code> throw <code>NotSupportedException</code> when the dialect's <code>SavepointCapabilities</code> lack the matching flag (DuckDB, Snowflake, Spanner and SingleStore have none; SQL Server, Oracle and Sybase ASE support create and rollback but not release).
 
 <source lang="csharp">
 await tx.SavepointAsync("before_risky_operation");

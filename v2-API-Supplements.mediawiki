@@ -25,11 +25,13 @@ templates, and related gateway caches after a schema or mapping change.
 <code>GetPoolStatisticsSnapshot(PoolLabel)</code> reports pool slots, queue depth, turnstile waits,
 timeouts, cancellations, and disabled/forbidden state.
 
-<code>MaxQueuedReads</code>/<code>MaxQueuedWrites</code> (independent admission-queue bounds) and
-<code>EnforceUniqueConnectionString</code> (upgrades duplicate live-context detection from a warning
-to a construction-time exception) are '''not''' in v2.0.5 — they were added afterward. See
-[[v3-Migration-from-v2#New_capability_flags_and_configuration_properties|the v3 migration page]] if
-you're on that branch.
+<code>IDatabaseContextConfiguration</code> (new in 2.0.6) has <code>MaxQueuedReads</code> and
+<code>MaxQueuedWrites</code>, independent admission-queue bounds: callers beyond the bound are rejected
+immediately with <code>PoolSaturatedException</code> instead of waiting out <code>PoolAcquireTimeout</code>;
+<code>0</code> disables queueing and <code>null</code> uses the governor default.
+<code>EnforceUniqueConnectionString</code> (default <code>false</code>) upgrades duplicate live-context
+detection for the same connection string from a warning to a construction-time
+<code>InvalidOperationException</code>.
 
 == UUID7 byte formats ==
 
@@ -39,8 +41,8 @@ is per thread only; it is not a process-wide or cross-machine ordering guarantee
 
 == Declared but not wired ==
 
-<code>IDataReaderMapper</code>/<code>MapperOptions</code> are not externally usable because the only
-implementation is internal. The attributes in <code>pengdows.crud.types.attributes.WeirdTypeAttributes</code>
+<code>DataReaderMapper</code> (implementing <code>IDataReaderMapper</code>, configured by
+<code>MapperOptions</code>) is a public, usable feature in 2.0.6 (see <code>docs/data-reader-mapper.md</code> in the repo); it is not part of the declared-but-unwired set. The attributes in <code>pengdows.crud.types.attributes.WeirdTypeAttributes</code>
 are constructible but are not consumed by SQL generation, mapping, or coercion. Applying them
 has no effect. <code>TypeCoercionOptions.JsonPreference</code> is not read, and <code>TimePolicy</code>
 is not externally configurable through the normal gateway/context surface.

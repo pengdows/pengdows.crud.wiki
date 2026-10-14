@@ -28,6 +28,7 @@
 * [[v2-Diagnostics-and-Telemetry|Diagnostics & Telemetry]]
 * [[v2-Supported-Databases|Supported Databases]]
 * [[v2-Database-Specific-Gotchas|Database-Specific Gotchas]]
+* [[v2-API-Supplements|API Supplements]]
 * [[v2-Migration-from-v1|Migration from v1]]
 
 === Version 3.0 (In Progress) ===

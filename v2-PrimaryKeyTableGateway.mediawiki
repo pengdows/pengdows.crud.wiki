@@ -15,7 +15,7 @@ See [[Primary-Keys-and-Pseudokeys|Primary Keys and Pseudokeys]] for the full dec
 var gateway = new PrimaryKeyTableGateway<OrderItem>(context);
 </source>
 
-The gateway validates the entity mapping at construction and throws <code>SqlGenerationException</code> if the entity has no <code>[PrimaryKey]</code> attributes.
+The full constructor is <code>PrimaryKeyTableGateway(IDatabaseContext databaseContext, IAuditValueResolver? auditValueResolver = null, EnumParseFailureMode enumParseBehavior = EnumParseFailureMode.Throw, ILogger? logger = null)</code>. The gateway validates the entity mapping at construction and throws <code>InvalidOperationException</code> if the entity has no <code>[PrimaryKey]</code> columns (an entity with neither <code>[Id]</code> nor <code>[PrimaryKey]</code> fails earlier with <code>SqlGenerationException</code> from the type map). <code>AuditCreationPolicy</code> is init-only and can be set in an object initializer; see [[v2-Audit-Handling|Audit Handling]].
 
 == Three-Layer API ==
 
@@ -23,6 +23,7 @@ The gateway validates the entity mapping at construction and throws <code>SqlGen
 
 These return <code>ISqlContainer</code> and do not execute automatically. All operations are keyed on <code>[PrimaryKey]</code> columns.
 
+* <code>string ColumnName(string propertyName)</code> — the mapped column name for a property, for custom SQL (not a build method; also on <code>TableGateway</code>)
 * <code>ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null)</code>
 * <code>ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null)</code>
 * <code>ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IDatabaseContext? context = null)</code>
@@ -56,7 +57,7 @@ These build and execute in one call:
 
 '''Single-entity:'''
 
-* <code>ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code>
+* <code>ValueTask<bool> CreateAsync(TEntity entity)</code> and <code>ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code>
 * <code>ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IDatabaseContext? context = null, CancellationToken ct = default)</code> — lookup by <code>[PrimaryKey]</code> columns
 * <code>ValueTask<int> UpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default)</code>
 * <code>ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default)</code>
@@ -87,7 +88,7 @@ These build and execute in one call:
 
 * '''No Row ID APIs:''' Methods like <code>DeleteAsync(TRowID)</code>, <code>RetrieveOneAsync(TRowID)</code>, <code>RetrieveAsync(ids)</code>, or <code>RetrieveStreamAsync(ids)</code> do not exist — there is no surrogate ID to look up by.
 * '''PrimaryKey-Only:''' All lookup and conflict-detection logic (for updates and upserts) uses the properties marked with <code>[PrimaryKey]</code>.
-* '''Mandatory Primary Key:''' The entity MUST have at least one <code>[PrimaryKey]</code> column; construction throws <code>SqlGenerationException</code> otherwise.
+* '''Mandatory Primary Key:''' The entity MUST have at least one <code>[PrimaryKey]</code> column; construction throws <code>InvalidOperationException</code> otherwise.
 * '''No RetrieveAsync(ids):''' Retrieve by entity list (<code>BuildRetrieve(IReadOnlyCollection&lt;TEntity&gt;)</code>) instead.
 
 == Example: Junction Table ==
@@ -97,12 +98,12 @@ These build and execute in one call:
 public class OrderItem
 {
     [PrimaryKey(1)]
-    [Column("order_id")] public int OrderId { get; set; }
+    [Column("order_id", DbType.Int32)] public int OrderId { get; set; }
 
     [PrimaryKey(2)]
-    [Column("product_id")] public int ProductId { get; set; }
+    [Column("product_id", DbType.Int32)] public int ProductId { get; set; }
 
-    [Column("quantity")] public int Quantity { get; set; }
+    [Column("quantity", DbType.Int32)] public int Quantity { get; set; }
 }
 
 var gateway = new PrimaryKeyTableGateway<OrderItem>(context);

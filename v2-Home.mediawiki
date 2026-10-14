@@ -1,6 +1,6 @@
 = pengdows.crud 2.0 =
 
-''pengdows.crud'' 2.0 is a SQL-first data access library for .NET 8. The 2.0 codebase is built around a small public surface:
+''pengdows.crud'' 2.0 is a SQL-first data access library for .NET 8 and .NET 10. The 2.0 codebase is built around a small public surface:
 
 * <code>DatabaseContext</code> / <code>IDatabaseContext</code>
 * <code>TableGateway<TEntity, TRowID></code> / <code>ITableGateway<TEntity, TRowID></code>
@@ -18,7 +18,7 @@
 
 == Supported Products ==
 
-The current codebase contains product support for:
+The <code>SupportedDatabase</code> enum has 23 product values:
 
 * SQL Server
 * PostgreSQL
@@ -34,6 +34,17 @@ The current codebase contains product support for:
 * YugabyteDB
 * TiDB
 * Snowflake
+* Db2 (LUW) (new in 2.0.6)
+* FlatFile (pengdows.flatfile) (new in 2.0.6)
+* SingleStore (new in 2.0.6)
+* Sybase ASE (new in 2.0.6)
+* Google Cloud Spanner, PostgreSQL interface (new in 2.0.6)
+* Informix (new in 2.0.6)
+* SAP HANA (new in 2.0.6)
+* InterBase (new in 2.0.6)
+* Microsoft Access, Windows only (new in 2.0.6)
+
+Percona Server, Citus, TimescaleDB and Fujitsu Enterprise Postgres are supported as forks of MySQL/PostgreSQL (detected as the parent product). See [[v2-Supported-Databases|Supported Databases]].
 
 If product detection cannot identify the database, the library falls back to the SQL-92 dialect.
 
