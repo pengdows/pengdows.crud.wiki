@@ -1,6 +1,6 @@
 = Dialects and Portability =
 
-In pengdows.crud 2.0, the '''Dialect System''' has been completely reimagined to provide a powerful abstraction layer that makes your application code truly portable across different database vendors.
+In pengdows.crud 2.0.6, the '''Dialect System''' provides a provider-aware abstraction layer that keeps application SQL and gateway code portable across different database vendors. Portability means the framework handles known syntax, parameter, quoting, and capability differences; it does not make every database feature or transaction guarantee identical.
 
 == Why Dialects Matter ==
 
@@ -55,7 +55,7 @@ pengdows.crud 2.0 has one dialect class for each of these; every one of the 23 <
 * '''Access''' (Windows)
 * '''FlatFile''' (pengdows.flatfile)
 
-Percona Server, Citus, TimescaleDB and Fujitsu Enterprise Postgres have no dialect of their own: they are detected as MySQL or PostgreSQL. A server that cannot be identified falls back to the SQL-92 dialect. See [[v2-Supported-Databases|Supported Databases]] for the full table.
+Percona Server, Citus, TimescaleDB and Fujitsu Enterprise Postgres have no dialect of their own: they are detected as MySQL or PostgreSQL. A server that cannot be identified falls back to the SQL-92 dialect. These delegated forks are product-compatibility claims, not additional <code>SupportedDatabase</code> enum values. See [[v2-Supported-Databases|Supported Databases]] for verification scope and provider-specific caveats.
 
 == Session Integrity and Performance ==
 

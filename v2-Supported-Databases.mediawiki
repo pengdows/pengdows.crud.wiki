@@ -1,10 +1,28 @@
 = Supported Databases =
 
-'''pengdows.crud 2.0''' is built for modern .NET 8+ environments (<code>net8.0</code> and <code>net10.0</code>) and supports a wide range of relational databases. It leverages a powerful dialect system to ensure portability while taking full advantage of database-specific features.
+'''pengdows.crud 2.0.6''' is built for modern .NET 8+ environments (<code>net8.0</code> and <code>net10.0</code>) and supports a wide range of relational databases. The status below reflects the 2.0.6 source and verification notes; provider availability, licenses, operating-system restrictions, and opt-in integration requirements still apply.
 
 == Every SupportedDatabase value ==
 
 The <code>SupportedDatabase</code> enum has 23 product values. 2.0.0 to 2.0.5 shipped the first fourteen; 2.0.6 added the other nine (Db2, FlatFile, SingleStore, SybaseASE, Spanner, Informix, SapHana, InterBase, Access).
+
+== Support by 2.0 Version ==
+
+The version below means the release in which the product value or explicit product support was introduced. It does not mean that every provider has the same integration-test prerequisites. For current caveats, see the notes in this page.
+
+{| class="wikitable"
+! Version !! Database products and support additions
+|-
+| '''2.0.0''' || SQL Server / Azure SQL / LocalDB; PostgreSQL; Oracle; MySQL; MariaDB; SQLite; DuckDB; Firebird; CockroachDB; YugabyteDB; TiDB; Snowflake; Aurora MySQL; Aurora PostgreSQL
+|-
+| '''2.0.1–2.0.5''' || No additional <code>SupportedDatabase</code> enum values. The 2.0.0 database families remained the supported baseline while compatibility and dialect behavior evolved.
+|-
+| '''2.0.6''' || Db2 for LUW; pengdows.flatfile; SingleStore; Sybase ASE; Google Cloud Spanner through PGAdapter; Informix; SAP HANA; InterBase; Microsoft Access through OLE DB/ACE
+|}
+
+The 2.0.6 additions are intentionally explicit because they have different deployment and verification requirements. SAP HANA and InterBase are opt-in integration providers, Access is Windows-only and requires an ACE/OLE DB provider, Db2 support is LUW-only, and Spanner support uses its PostgreSQL interface through PGAdapter. SingleStore reuses the MySQL dialect; Spanner reuses the PostgreSQL family; these are still separate enum values for detection and telemetry.
+
+The following compatible products do not have their own enum values: Percona Server for MySQL uses <code>MySql</code>; Citus, TimescaleDB, and Fujitsu Enterprise Postgres use <code>PostgreSql</code>. They are supported as delegated parent-family products rather than additional versioned enum entries.
 
 {| class="wikitable"
 ! Value !! Product !! Dialect !! Added !! Notes
@@ -58,7 +76,7 @@ The <code>SupportedDatabase</code> enum has 23 product values. 2.0.0 to 2.0.5 sh
 
 Percona Server for MySQL, Citus, TimescaleDB and Fujitsu Enterprise Postgres are '''subsidiary forks''': each reports itself as plain MySQL or PostgreSQL, is detected as that parent, and has no <code>SupportedDatabase</code> value of its own. If product detection cannot identify the database at all, the library falls back to the SQL-92 dialect (which has no enum value).
 
-The sections below cover the original databases first, then the nine added in 2.0.6.
+The sections below cover the original databases first, then the nine added in 2.0.6. “Supported” is not one identical verification tier: some products are covered by the regular provider suite, some require opt-in credentials or substantial resources, and Access is Windows-only. Read each product's notes before treating it as a deployment commitment.
 
 == Fully Supported Databases ==
 

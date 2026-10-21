@@ -9,6 +9,12 @@ To maximize performance and scalability, pengdows.crud adheres to a strict resou
 * '''Close Early:''' Connections are released back to the pool immediately after the operation (or when an <code>ITrackedReader</code> is disposed).
 * '''Pinned Transactions:''' When a transaction is started via <code>context.BeginTransaction()</code>, the connection is pinned to that transaction until it is committed or rolled back.
 
+== Governed Leases and Shutdown ==
+
+Each command owns a connection lease for the duration of its operation. A reader returned through <code>ExecuteReaderAsync</code> owns an <code>ITrackedReader</code> lease until the reader is disposed; use <code>await using</code> and dispose it promptly. This makes connection ownership explicit and keeps completed operation paths from leaving unreleased leases.
+
+Shared modes also protect an active operation during shutdown. If the bounded shutdown wait cannot acquire the shared lock, pengdows.crud returns control to the caller and defers final disposal until the active holder releases the lock. It does not close a connection underneath a live command. A holder that never completes can therefore keep a connection open until its command cancellation/timeout policy ends; that is a hung operation boundary, not a claim that every arbitrary holder can be forcibly reclaimed safely.
+
 == DbMode: Intelligent Concurrency Control ==
 
 <code>DbMode</code> defines how a <code>DatabaseContext</code> manages its connections. While 1.0 used pinned connections for several modes, 2.0 introduces the '''Pool Governor''' for more flexible and robust management.
@@ -18,7 +24,7 @@ To maximize performance and scalability, pengdows.crud adheres to a strict resou
 {| class="wikitable"
 ! Mode !! Value !! Description !! Best For
 |-
-| <code>Standard</code> || 0 || Each operation gets a fresh connection from the pool. || '''Production-supported''' for SQL Server, PostgreSQL, etc.
+| <code>Standard</code> || 0 || Requests the ordinary per-operation connection mode, but may be coerced downward to a safer mode for the provider and connection string. For example, SQLite <code>:memory:</code> resolves to <code>SingleConnection</code>. || '''Production-supported''' for SQL Server, PostgreSQL, etc.; use the provider-specific rules below for embedded engines.
 |-
 | <code>PreventDatabaseUnload</code> || 1 || Keeps a "sentinel" connection open to prevent database unload. (<code>KeepAlive</code> is the old name, retained as an <code>[Obsolete]</code> alias with the same value.) || '''Production-supported for single-machine/embedded deployments''' — SQL Server LocalDB, Firebird, Db2 LUW.
 |-
@@ -26,8 +32,18 @@ To maximize performance and scalability, pengdows.crud adheres to a strict resou
 |-
 | <code>SingleConnection</code> || 4 || All operations are serialized through one persistent connection. || '''Never production-suitable for <code>:memory:</code> databases''' (see below) — testing and ephemeral scratch data only. Structurally viable (but niche) for durable single-connection engines like Firebird embedded.
 |-
-| <code>Best</code> || 15 || '''Recommended:''' Automatically selects the optimal mode based on the provider and connection string. || Most scenarios.
+| <code>Best</code> || 15 || '''Recommended:''' Selects the most performant mode that pengdows.crud considers safe for the provider and connection string. || Most scenarios.
 |}
+
+=== Safety Ordering and Explicit Modes ===
+
+Connection modes are safety-coerced downward. You may deliberately choose a lower-performance mode than the most performant safe mode, but an explicit mode is not allowed to select a mode that the framework considers unsafe for the database shape. For example, requesting <code>Standard</code> for SQLite <code>:memory:</code> still resolves to <code>SingleConnection</code>, because the database contents live inside one connection. File-based SQLite resolves unsafe concurrent-write requests to <code>SingleWriter</code>.
+
+With two documented exceptions, <code>Best</code> selects the most performant safe mode for the detected database and connection string. Access and DuckDB document conditions under which multiple concurrent writers can work with careful coding, but independent pengdows.crud testing found that behavior insufficiently reliable for the framework's default safety policy. Therefore <code>Best</code> selects <code>SingleWriter</code> for Access and DuckDB where concurrent writers would otherwise be selected. Because the provider documentation says <code>Standard</code> can be safe under the right conditions, an application may explicitly choose <code>Standard</code> for Access or DuckDB; bugs that depend on that explicitly requested mode are outside the supported safety guarantee and will not be accepted as framework defects.
+
+When <code>Best</code> selects <code>PreventDatabaseUnload</code>, an application may still explicitly choose <code>Standard</code>. This is supported for SQL Server LocalDB, Firebird, and Db2 LUW. The choice disables the passive sentinel connection and returns to open-late/close-early behavior; it can be reasonable for a workload that stays busy enough that the database will not be unloaded while idle. For LocalDB, pengdows.crud logs a performance-only warning because the next request may pay the engine restart cost after an idle period. <code>KeepAlive</code> is the obsolete alias for <code>PreventDatabaseUnload</code>; use <code>PreventDatabaseUnload</code> in new code.
+
+When <code>Best</code> selects <code>PreventDatabaseUnload</code>, an application may still explicitly choose <code>Standard</code>. This is supported for SQL Server LocalDB, Firebird, and Db2 LUW. The choice disables the passive sentinel connection and returns to open-late/close-early behavior; it can be reasonable for a workload that stays busy enough that the database will not be unloaded while idle. For LocalDB, pengdows.crud logs a performance-only warning because the next request may pay the engine restart cost after an idle period. <code>KeepAlive</code> is the obsolete alias for <code>PreventDatabaseUnload</code>; use <code>PreventDatabaseUnload</code> in new code.
 
 '''Why <code>SingleConnection</code> against <code>:memory:</code> can never be production-suitable:''' this isn't a current limitation waiting to be fixed — it's structural. An in-memory database's entire content lives inside that one connection's process memory: there is no independent file, no server, nothing durable behind it. It cannot survive a process restart, and it cannot even survive a dropped connection — opening a fresh connection to the same <code>:memory:</code> string doesn't recover the old data, it silently creates a new, empty database. No amount of connection-repair logic changes this, because there's nothing durable to repair back to. <code>Standard</code>, <code>SingleWriter</code>, and <code>PreventDatabaseUnload</code> are the three production-supported modes, each for a different deployment shape.
 
@@ -82,7 +98,7 @@ The framework automatically applies appropriate suffixes (like <code>-ro</code> 
 
 == Best Practices ==
 
-* '''Always use <code>DbMode.Best</code>:''' Let the framework decide based on the database type. It resolves to <code>Standard</code> for client/server databases, <code>SingleConnection</code> for an isolated <code>:memory:</code> SQLite/DuckDB database, <code>SingleWriter</code> for file-based SQLite, DuckDB, Access and pengdows.flatfile, and <code>PreventDatabaseUnload</code> for LocalDB, Firebird and Db2 LUW. An explicit <code>Standard</code> is honored where the engine allows it (LocalDB, DuckDB and Access honor it; SQLite and pengdows.flatfile coerce it to <code>SingleWriter</code>).
+* '''Use <code>DbMode.Best</code> by default:''' For production applications there is usually little reason to choose another mode. <code>Best</code> selects the most performant safe mode for the database shape: <code>Standard</code> for ordinary client/server databases, <code>SingleConnection</code> for an isolated <code>:memory:</code> database, <code>SingleWriter</code> for file-based SQLite and pengdows.flatfile, and <code>PreventDatabaseUnload</code> for LocalDB, Firebird and Db2 LUW. For Access and DuckDB, <code>Best</code> deliberately selects <code>SingleWriter</code> despite their provider documentation describing conditional multi-writer safety. Choose an explicit mode mainly for tests, a deliberate deployment constraint, or a provider-specific compatibility decision; explicit <code>Standard</code> remains available for Access, DuckDB, LocalDB, Firebird, and Db2 LUW with the support and performance boundaries described above.
 * '''Singleton Lifecycle:''' Never create a <code>DatabaseContext</code> per request. It is designed to be a long-lived coordinator.
 * '''Dispose <code>ITrackedReader</code>:''' If you use methods that return a reader, ensure it is disposed (usually via <code>await using</code>) to release the connection lease immediately.
 * '''Avoid <code>TransactionScope</code>:''' Always use <code>context.BeginTransaction()</code>. pengdows.crud 2.0 is incompatible with <code>TransactionScope</code> because it interferes with the "Open Late, Close Early" architecture.

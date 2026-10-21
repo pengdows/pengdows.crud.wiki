@@ -1,6 +1,6 @@
-= pengdows.crud 2.0 =
+= pengdows.crud 2.0.6 =
 
-''pengdows.crud'' 2.0 is a SQL-first data access library for .NET 8 and .NET 10. The 2.0 codebase is built around a small public surface:
+''pengdows.crud'' 2.0.6 is a SQL-first data access library for .NET 8 and .NET 10. The 2.0 codebase is built around a small public surface:
 
 * <code>DatabaseContext</code> / <code>IDatabaseContext</code>
 * <code>TableGateway<TEntity, TRowID></code> / <code>ITableGateway<TEntity, TRowID></code>
@@ -16,9 +16,52 @@
 * <code>PrimaryKeyTableGateway<TEntity></code> is for entities keyed only by <code>[PrimaryKey]</code> columns.
 * The library supports batch CRUD, async streaming, explicit transactions, metrics, and provider-aware dialect behavior.
 
+== Why Choose pengdows.crud for a New Project? ==
+
+pengdows.crud is for teams that want SQL control without making every application developer responsible for connection lifetime, provider quirks, and tenant-context boundaries. It is intentionally SQL-first: there is no LINQ translation, change tracker, or hidden unit of work. You write and can inspect the SQL, while the framework governs how commands, readers, connections, transactions, and tenant contexts are owned and released.
+
+The central tradeoff is straightforward:
+
+{| class="wikitable"
+! Approach !! Strength !! Cost
+|-
+| EF Core || Rich LINQ model, change tracking, migrations, and conventions || More abstraction and generated-SQL behavior; connection and unit-of-work discipline still belong to the application architecture
+|-
+| Dapper || Very small API and excellent raw-query performance || The application composes connection, reader, transaction, and multi-tenant lifetime rules itself
+|-
+| RepoDb || Micro-ORM conveniences with more built-in mapping || Still requires application-owned lifecycle and provider/concurrency policy
+|-
+| '''pengdows.crud''' || SQL-first control with governed leases, provider-aware modes, explicit transactions, and physical tenant contexts || You write SQL; there is no LINQ or change tracking
+|}
+
+In the fair benchmark run recorded in the repository on 2026-03-15, PostgreSQL single-row reads were within approximately 3% of Dapper across the measured record counts. The benchmark is not a universal performance guarantee; measure your workload. The point is that the lifecycle and portability controls do not require giving up Dapper-class performance.
+
+== The Lifecycle Advantage ==
+
+Normal completed operations release their connection lease automatically. Streaming operations hold a governed <code>ITrackedReader</code> lease until the reader is disposed, and transactions intentionally pin their connection until commit or rollback. Shared-connection shutdown never closes a connection while an active operation owns it: if the bounded shutdown wait expires, disposal is deferred until the holder releases the lock.
+
+This is a near-leak-proof architecture for completed and governed execution paths, not an unqualified “zero leaks” promise. A command or reader that genuinely hangs can keep its connection alive until its own cancellation/timeout policy ends it. Applications must still dispose readers, use cancellation, and configure realistic command timeouts.
+
+== SaaS Fit and Boundaries ==
+
+For SaaS systems, the usual model is one <code>DatabaseContext</code> per tenant, with physical tenant separation rather than an automatically injected <code>WHERE tenant_id = ...</code> predicate. The registry provides bounded tenant-context caching, leases across invalidation, and lifecycle events. The application still owns authentication and tenant authorization, provisioning, migrations, credential rotation, pool/cardinality limits, and capacity/noisy-neighbor policy. See [[v2-Multi-Tenancy|Multi-Tenancy]].
+
+Choose another tool when you specifically need LINQ, automatic change tracking, or a database-independent model that generates SQL for you. Choose pengdows.crud when explicit SQL and operational correctness are both first-class requirements.
+
+== Minimal Example ==
+
+<source lang="csharp">
+await using var sc = context.CreateSqlContainer("SELECT id, name FROM orders WHERE id = @id");
+sc.AddParameterWithValue("id", DbType.Int64, orderId);
+await using var reader = await sc.ExecuteReaderAsync();
+// Read the row, then dispose the ITrackedReader promptly; it owns the connection lease.
+</source>
+
 == Supported Products ==
 
 The <code>SupportedDatabase</code> enum has 23 product values:
+
+See the [[v2-Supported-Databases#Support_by_2.0_Version|support-by-version matrix]] for which products were present in 2.0.0, unchanged through 2.0.5, and added in 2.0.6, plus the verification caveats for the newer providers.
 
 * SQL Server
 * PostgreSQL
@@ -44,7 +87,7 @@ The <code>SupportedDatabase</code> enum has 23 product values:
 * InterBase (new in 2.0.6)
 * Microsoft Access, Windows only (new in 2.0.6)
 
-Percona Server, Citus, TimescaleDB and Fujitsu Enterprise Postgres are supported as forks of MySQL/PostgreSQL (detected as the parent product). See [[v2-Supported-Databases|Supported Databases]].
+As of 2.0.6, the enum has 23 product values. Percona Server, Citus, TimescaleDB and Fujitsu Enterprise Postgres are verified-compatible forks detected as their MySQL/PostgreSQL parent and do not add enum values. Verification strength differs by provider: see the opt-in, Windows-only, and provider-specific notes in [[v2-Supported-Databases|Supported Databases]].
 
 If product detection cannot identify the database, the library falls back to the SQL-92 dialect.
 

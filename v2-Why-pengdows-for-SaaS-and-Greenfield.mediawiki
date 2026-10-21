@@ -1,0 +1,59 @@
+= Why pengdows.crud for SaaS and Greenfield Development =
+
+pengdows.crud is designed for teams that want application developers to retain SQL control without making every team independently reinvent connection ownership, provider quirks, concurrency policy, transaction boundaries, and tenant isolation. It is a thin, SQL-first layer over ADO.NET that handles the difficult, repetitive data-access work that is easy to get subtly wrong.
+
+== The DBA Case ==
+
+A DBA or platform team can mandate pengdows.crud as a common execution architecture because it standardizes the operational rules around database access without hiding the SQL:
+
+* '''SQL remains visible and deliberate.''' There is no LINQ translator, change tracker, hidden unit of work, or opaque cross-table query generation. Gateways build SQL for their mapped table; custom joins and cross-table queries are explicit application code in an <code>ISqlContainer</code>.
+* '''Connection lifetime is governed centrally.''' Ordinary work opens a pooled connection at execution time and releases it immediately after the operation. SQL construction, parameter binding, and other application work do not hold an open connection. Transactions intentionally pin one connection for their scope, and a tracked reader intentionally holds a lease until it is disposed.
+* '''Connection leaks are difficult to create accidentally.''' Commands, readers, transactions, pool permits, shared locks, and deferred shutdown are governed as one lifecycle. Completed and governed paths release their leases automatically; applications still need to dispose tracked readers and configure cancellation/timeouts for genuinely hung work.
+* '''Read and write paths are separated.''' The context can maintain distinct reader and writer pools and apply provider session settings and connection-string settings intended to enforce read-only behavior. Use different read and write credentials when possible; identical credentials cannot provide a stronger authorization boundary than the database permits.
+* '''Concurrency policy is explicit.''' <code>DbMode.Best</code> chooses the most performant mode pengdows.crud considers safe for the provider and connection shape. <code>SingleWriter</code> serializes write admission for embedded/file engines while readers remain concurrent; it does not pin a writer connection.
+* '''Provider behavior is normalized without pretending databases are identical.''' Dialects handle quoting, parameter markers, upserts, session setup, isolation capabilities, exception translation, and provider-specific type behavior while exposing unsupported guarantees rather than silently weakening them.
+* '''The database is the source of truth.''' Entity metadata is a representation of the schema, not a replacement for it. [https://github.com/pengdows/pengdows.poco.mint pengdows.poco.mint] can inspect the database and generate correctly attributed POCOs as part of a build, or a DBA can generate and review the entities before handing them to application developers.
+* '''Keys are modeled as database concepts.''' A pseudo key (<code>[Id]</code>) is distinct from a business primary key (<code>[PrimaryKey]</code>), and composite primary-key members have an explicit order. Gateway SQL uses the mapped pseudo/business key columns consistently and emits composite key predicates and constraints in that defined order rather than depending on declaration accidents or developer memory.
+
+== Operational Governance ==
+
+The DBA value is not limited to connection cleanup. The framework also makes several high-impact database policies explicit and observable:
+
+* '''Pool pressure is bounded and diagnosable.''' Reader and writer governors limit admission to the provider pools, acquisition has a timeout, and saturation produces a typed <code>PoolSaturatedException</code> with queue/usage diagnostics instead of allowing an unbounded application backlog to become mysterious database pressure.
+* '''Transactions have a deliberate boundary.''' Transactions are operation-scoped and created through <code>BeginTransaction</code>. The framework explicitly rejects <code>TransactionScope</code> as incompatible with open-late/close-early execution, avoiding accidental MSDTC promotion and misleading distributed-transaction assumptions.
+* '''Isolation does not silently weaken.''' Portable isolation profiles either provide the requested guarantee, report an explicitly documented degradation where allowed, or throw when the database cannot meet the profile. Unsupported savepoints and transaction modes fail explicitly.
+* '''Lost updates become visible.''' A numeric <code>[Version]</code> column adds an optimistic-concurrency predicate and raises <code>ConcurrencyConflictException</code> when another writer changed or removed the row. This is preferable to silently overwriting a DBA-approved or user-approved change.
+* '''Audit behavior is consistent.''' Created/updated identity and timestamps are populated through a registered <code>IAuditValueResolver</code>, with UTC timestamps and an explicit policy for preserving or authoritatively replacing creation values.
+* '''Unsafe conventions are caught before production.''' The analyzer package checks singleton lifetimes, parameterized predicates, gateway context propagation, identifier wrapping, compatibility-only APIs, and opt-in multi-tenancy context requirements.
+* '''Failures are classifiable.''' Provider errors are translated into categories such as deadlock, serialization conflict, timeout, read-only violation, unique-key violation, connection failure, and mapping failure, allowing operations teams to alert and retry by cause rather than by string matching.
+* '''The architecture is measurable.''' Context metrics, pool wait/saturation data, mode contention data, and tenant lifecycle events give DBAs and platform teams evidence about capacity, noisy neighbors, and provider behavior.
+
+These policies let a DBA standardize the execution architecture across application teams without requiring every developer to become a connection-pool, transaction, and provider-integration specialist. Developers retain inspectable SQL; the platform receives consistent guardrails and operational signals.
+
+== Why This Fits SaaS ==
+
+The recommended tenancy boundary is '''one tenant per database context, normally one tenant database'''. Tenant selection chooses a configured <code>DatabaseContext</code>; it does not inject a <code>WHERE tenant_id = ...</code> predicate into every query. This removes an entire class of omitted-filter mistakes and lets tenants use different database products when needed.
+
+This is a physical isolation policy, not an identity system. The application still owns authentication, authorization, tenant provisioning, migrations, backup/restore, credential rotation, tenant catalog integrity, and capacity planning. If an application chooses shared tables with a tenant column, that filtering is explicit hand-written SQL; pengdows.crud does not claim to make that model safe automatically.
+
+The tenant registry adds the operational pieces that become important at SaaS scale:
+
+* bounded tenant-context caching to prevent unbounded pool cardinality;
+* single-flight lazy construction so one tenant is not initialized repeatedly;
+* leases that keep a context alive across concurrent invalidation;
+* lifecycle events for metrics, logging, and external tenant catalogs;
+* clean asynchronous shutdown of cached tenant contexts.
+
+Teams should monitor tenant count, pool usage, pool wait time, command latency, and noisy-neighbor behavior. Physical separation prevents accidental cross-tenant predicates from being omitted, but it does not make an untrusted tenant identifier safe or eliminate capacity and credential responsibilities.
+
+== What You Give Up ==
+
+pengdows.crud is not the best fit when a team specifically wants LINQ-generated SQL, automatic change tracking, or a framework-owned unit of work. It is a good fit when the team wants explicit SQL, predictable database behavior, high performance, and a common lifecycle architecture that developers are less likely to misuse.
+
+== Related Pages ==
+
+* [[v2-Home|v2 Home]]
+* [[v2-Connection-Management-and-DbMode|Connection Management and DbMode]]
+* [[v2-Multi-Tenancy|Multi-Tenancy]]
+* [[v2-Dialects|Dialects and Portability]]
+* [[v2-Supported-Databases|Supported Databases]]

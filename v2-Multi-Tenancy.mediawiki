@@ -5,7 +5,7 @@ pengdows.crud 2.0 continues its commitment to the '''Context-per-Tenant''' (or T
 == Core Philosophy ==
 
 * '''Physical Isolation:''' Each tenant has its own dedicated <code>DatabaseContext</code>, often pointing to a completely separate database or instance.
-* '''No Query Injection:''' Tenancy is handled at the connection level, not by injecting <code>WHERE tenant_id = X</code> into every query. This eliminates the risk of cross-tenant data leaks.
+* '''No Query Injection:''' Tenancy is handled at the connection level, not by injecting <code>WHERE tenant_id = X</code> into every query. This removes an entire class of omitted-predicate mistakes; it does not replace authentication or authorization.
 * '''Heterogeneous Databases:''' Because each tenant has its own context, different tenants can use different database engines (e.g., Tenant A on PostgreSQL, Tenant B on SQL Server).
 
 == Key Components ==
@@ -45,6 +45,19 @@ public interface ITenantContextRegistry
 * '''Thread-Safe Lazy Construction:''' Contexts are created lazily with <code>ExecutionAndPublication</code> safety, ensuring that a single tenant context is never initialized twice simultaneously. <code>GetContextAsync</code> and <code>AcquireLeaseAsync</code> construct the context asynchronously.
 * '''Leases:''' <code>AcquireLease</code>/<code>AcquireLeaseAsync</code> return an <code>ITenantContextLease</code> (exposing <code>Context</code>, disposable) that keeps the context alive across a concurrent <code>Invalidate</code>: an invalidated context is disposed only when its last lease is released. <code>GetContext</code> is the simpler bare-reference option for "resolve, then use immediately".
 * '''Lifecycle events:''' <code>TenantContextRegistry</code> exposes <code>ContextCreated</code> and <code>ContextRemoved</code> events (both <code>Action<IDatabaseContext></code>), fired when a tenant's context is created or disposed/invalidated — useful for logging or updating an external cache of active tenants.
+
+== SaaS Operating Responsibilities ==
+
+The context-per-tenant model is especially useful for SaaS, but isolation does not make the surrounding tenancy system automatic. A production service should:
+
+* resolve the tenant only after authenticating the request and authorizing access to that tenant;
+* use <code>AcquireLease</code>/<code>AcquireLeaseAsync</code> across the complete operation when invalidation can race with work;
+* cap cached tenants and monitor context count, pool usage, command latency, and pool-wait time so one tenant cannot create an unbounded cardinality or noisy-neighbor problem;
+* define provisioning, schema migration, backup/restore, credential rotation, and deprovisioning procedures per tenant;
+* treat connection strings and provider credentials as secrets, and ensure tenant identifiers cannot select arbitrary configuration;
+* choose pool and concurrency limits deliberately for the aggregate tenant population, not only for one tenant in isolation.
+
+The framework supplies physical context boundaries, governed connection lifetimes, invalidation leases, and lifecycle events. The application remains responsible for identity, policy, tenant catalog integrity, and capacity planning.
 
 <source lang="csharp">
 registry.ContextCreated += ctx => logger.LogInformation("Tenant context created: {Product}", ctx.Product);
